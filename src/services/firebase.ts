@@ -112,18 +112,7 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   throw new Error(JSON.stringify(errInfo));
 }
 
-export interface CloudHealthResult {
-  firestoreReachable: boolean;
-  errorMessage?: string;
-  checkedAt: string;
-  configSource: 'env' | 'mixed' | 'bundled';
-  projectId: string;
-  databaseId: string;
-  storageBucket: string;
-  hostname: string;
-}
-
-// Connection check on boot and diagnostics
+// Connection check on boot
 export async function testConnection(): Promise<boolean> {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
@@ -133,28 +122,6 @@ export async function testConnection(): Promise<boolean> {
       console.warn('Firebase client is currently offline or connecting.');
     }
     return false;
-  }
-}
-
-export async function runCloudHealthCheck(): Promise<CloudHealthResult> {
-  const base: Omit<CloudHealthResult, 'firestoreReachable' | 'errorMessage'> = {
-    checkedAt: new Date().toISOString(),
-    configSource: firebaseConfigSource,
-    projectId: resolvedFirebaseConfig.projectId,
-    databaseId: resolvedFirebaseConfig.firestoreDatabaseId || '(default)',
-    storageBucket: resolvedFirebaseConfig.storageBucket,
-    hostname: typeof window !== 'undefined' ? window.location.hostname : 'unknown',
-  };
-
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-    return { ...base, firestoreReachable: true };
-  } catch (error) {
-    return {
-      ...base,
-      firestoreReachable: false,
-      errorMessage: error instanceof Error ? error.message : String(error),
-    };
   }
 }
 

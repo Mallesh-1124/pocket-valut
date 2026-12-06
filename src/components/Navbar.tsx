@@ -69,13 +69,13 @@ export const Navbar: React.FC<NavbarProps> = ({
   }, [profileDropdownOpen]);
 
   return (
-    <header className="sticky top-0 z-30 h-14 sm:h-16 w-full border-b border-slate-800 bg-[#0F172A]/95 backdrop-blur-md px-3 sm:px-6 shadow-sm">
-      <div className="flex h-full items-center justify-between gap-2 sm:gap-4">
+    <header className="sticky top-0 z-30 h-14 sm:h-16 w-full border-b border-slate-800 bg-[#0F172A]/95 backdrop-blur-md px-2.5 sm:px-6 shadow-sm">
+      <div className="flex h-full items-center justify-between gap-2 sm:gap-4 min-w-0">
         {/* Zone 1: Wordmark & Vault Lock Crest */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
           <button
             onClick={onToggleMobileSidebar}
-            className="md:hidden p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition-colors min-w-[40px] min-h-[40px] flex items-center justify-center"
+            className="md:hidden p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition-colors min-w-[38px] min-h-[38px] flex items-center justify-center shrink-0"
             aria-label="Toggle Navigation Menu"
           >
             <div className="w-5 h-4 flex flex-col justify-between">
@@ -88,12 +88,12 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             type="button"
             onClick={onGoHome}
-            className="flex items-center gap-2.5 text-sm sm:text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0 group cursor-pointer"
+            className="flex items-center gap-2 text-sm sm:text-base font-bold tracking-tight text-white whitespace-nowrap min-w-0 group cursor-pointer"
           >
-            <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-400 group-hover:bg-amber-500/25 transition-colors">
+            <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-400 group-hover:bg-amber-500/25 transition-colors shrink-0">
               <Shield className="w-4 h-4" />
             </div>
-            <span className="text-white font-semibold tracking-tight">PocketVault</span>
+            <span className="text-white font-semibold tracking-tight truncate">PocketVault</span>
           </button>
         </div>
 
@@ -134,10 +134,10 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
           )}
 
-          {/* Activity Log Quick Button */}
+          {/* Activity Log Quick Button (also in Profile Menu & Mobile Drawer) */}
           <button
             onClick={onOpenActivityLog}
-            className="p-2 rounded-lg border border-slate-700/80 bg-slate-900 text-slate-300 hover:text-amber-400 hover:border-slate-600 transition-colors shrink-0 min-w-[38px] min-h-[38px] flex items-center justify-center"
+            className="hidden sm:flex p-2 rounded-lg border border-slate-700/80 bg-slate-900 text-slate-300 hover:text-amber-400 hover:border-slate-600 transition-colors shrink-0 min-w-[38px] min-h-[38px] items-center justify-center"
             title="View Activity Log"
             aria-label="View Activity Log"
           >
@@ -202,7 +202,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
             {profileDropdownOpen && (
               <div
-                className="absolute right-0 mt-2 w-56 rounded-xl border border-slate-200 bg-white text-slate-900 p-1.5 shadow-2xl z-50 animate-in fade-in zoom-in-95 duration-100"
+                className="absolute right-0 mt-2 w-56 max-w-[calc(100vw-1.25rem)] rounded-xl border border-slate-200 bg-white text-slate-900 p-1.5 shadow-2xl z-50 animate-in fade-in zoom-in-95 duration-100"
                 onClick={() => setProfileDropdownOpen(false)}
               >
                 <div className="px-3 py-2 border-b border-slate-100">

@@ -174,18 +174,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
-      <aside className="hidden md:block w-64 shrink-0 border-r border-slate-800 bg-[#111A2E] h-[calc(100vh-4rem)] sticky top-16 overflow-y-auto">
+      <aside className="hidden md:block w-64 shrink-0 border-r border-slate-800 bg-[#111A2E] h-[calc(100dvh-4rem)] sticky top-16 overflow-y-auto overscroll-contain">
         {content}
       </aside>
 
       {isOpenMobile && (
-        <div className="fixed inset-0 z-50 md:hidden flex">
+        <div className="fixed inset-0 z-50 md:hidden flex overscroll-contain">
           <div
             className="fixed inset-0 bg-slate-950/75 backdrop-blur-sm"
             onClick={onCloseMobile}
           />
-          <div className="relative w-72 max-w-[82vw] bg-[#111A2E] border-r border-slate-800 h-full z-10 shadow-2xl flex flex-col">
-            <div className="p-4 border-b border-slate-800 flex items-center justify-between">
+          <div className="relative w-72 max-w-[85vw] bg-[#111A2E] border-r border-slate-800 h-[100dvh] z-10 shadow-2xl flex flex-col">
+            <div className="p-4 border-b border-slate-800 flex items-center justify-between shrink-0">
               <span className="text-sm font-semibold text-white">Locker Navigation</span>
               <button
                 onClick={onCloseMobile}
@@ -195,7 +195,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="flex-1 overflow-y-auto">
+            <div className="flex-1 overflow-y-auto overscroll-contain">
               {content}
             </div>
           </div>

@@ -183,6 +183,30 @@ function MainVaultApp() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  // Prevent background page scrolling when any modal or mobile drawer is open
+  const hasOverlayOpen = Boolean(
+    quickAddOpen ||
+      previewItemId ||
+      noteEditorOpen ||
+      editingMetadataItem ||
+      sharingItem ||
+      settingsOpen ||
+      authModalOpen ||
+      mobileSidebarOpen ||
+      activityPanelOpen ||
+      sharedHashId ||
+      confirmState
+  );
+
+  useEffect(() => {
+    if (!hasOverlayOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [hasOverlayOpen]);
+
   // Live derived preview item so edits/favorite/pin reflect immediately
   const previewItem = useMemo(
     () => (previewItemId ? items.find((i) => i.id === previewItemId) || null : null),
@@ -525,7 +549,7 @@ function MainVaultApp() {
   };
 
   return (
-    <div className="min-h-screen bg-[#EEF2F7] text-slate-900 flex flex-col">
+    <div className="min-h-[100dvh] w-full max-w-full overflow-x-clip bg-[#EEF2F7] text-slate-900 flex flex-col">
       <DropZoneOverlay onFileDrop={handleGlobalDrop} />
 
       <Navbar
@@ -546,7 +570,7 @@ function MainVaultApp() {
         }}
       />
 
-      <div className="flex-1 flex w-full">
+      <div className="flex-1 flex w-full min-w-0">
         <Sidebar
           currentSection={currentSection}
           onSelectSection={(sec) => {
@@ -566,7 +590,7 @@ function MainVaultApp() {
           onOpenStorageSettings={() => setSettingsOpen(true)}
         />
 
-        <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-5 sm:space-y-6">
+        <main className="flex-1 min-w-0 p-3.5 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-4 sm:space-y-6">
           {/* Mobile Search & View Switcher Strip (< md) */}
           <div className="md:hidden flex items-center gap-2">
             <div className="relative flex-1">
@@ -868,7 +892,7 @@ function MainVaultApp() {
       {toast && (
         <div
           role="status"
-          className={`fixed bottom-4 right-4 z-[70] flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-medium shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-150 max-w-[90vw] ${
+          className={`fixed bottom-3 left-3 right-3 sm:left-auto sm:right-4 sm:w-auto sm:max-w-sm z-[70] flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-medium shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-150 ${
             toast.type === 'error'
               ? 'border-rose-300 bg-rose-950 text-rose-100'
               : 'border-slate-700 bg-[#0F172A] text-white'

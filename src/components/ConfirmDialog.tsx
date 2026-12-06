@@ -25,8 +25,8 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="my-auto w-full max-w-md rounded-2xl border border-slate-300 bg-white shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3.5 sm:p-4">
+      <div className="w-full max-w-md max-h-[90dvh] rounded-2xl border border-slate-300 bg-white shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4 bg-[#0F172A]">
           <div className="flex items-center gap-2.5">
             <div

@@ -90,9 +90,9 @@ export const SharedViewModal: React.FC<SharedViewModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-md p-4 overflow-y-auto">
-      <div className="my-auto w-full max-w-2xl rounded-2xl border border-slate-300 bg-white shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 sm:px-6 py-4 bg-[#0F172A]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-md p-2.5 sm:p-4">
+      <div className="w-full max-w-2xl max-h-[92dvh] rounded-2xl border border-slate-300 bg-white shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
+        <div className="flex items-center justify-between border-b border-slate-800 px-5 sm:px-6 py-4 bg-[#0F172A] shrink-0">
           <div className="flex items-center gap-2">
             <div className="p-1.5 rounded-lg bg-amber-500/15 border border-amber-400/30 text-amber-400 shrink-0">
               <Shield className="w-4 h-4" />
@@ -110,7 +110,7 @@ export const SharedViewModal: React.FC<SharedViewModalProps> = ({
           </button>
         </div>
 
-        <div className="p-5 sm:p-6 bg-white">
+        <div className="p-5 sm:p-6 bg-white overflow-y-auto overscroll-contain flex-1 min-h-0">
           {loading && (
             <div className="py-12 text-center space-y-3">
               <Loader2 className="w-8 h-8 text-blue-600 animate-spin mx-auto" />
@@ -221,7 +221,7 @@ export const SharedViewModal: React.FC<SharedViewModalProps> = ({
           )}
         </div>
 
-        <div className="flex justify-end border-t border-slate-200 px-5 sm:px-6 py-3 bg-[#F1F5F9]">
+        <div className="flex justify-end border-t border-slate-200 px-5 sm:px-6 py-3 bg-[#F1F5F9] shrink-0">
           <button
             onClick={onClose}
             className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 min-h-[38px]"

@@ -235,10 +235,10 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   const charCount = content.length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-2 sm:p-4 overflow-y-auto">
-      <div className="my-auto w-full max-w-4xl h-[92dvh] sm:h-[85vh] rounded-2xl border border-slate-300 bg-white text-slate-900 shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-2.5 sm:p-4">
+      <div className="w-full max-w-4xl h-[92dvh] rounded-2xl border border-slate-300 bg-white text-slate-900 shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
         {/* Armored Top Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 sm:px-6 py-3 bg-[#0F172A]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 sm:px-6 py-3 bg-[#0F172A] shrink-0">
           <div className="flex items-center gap-2 sm:gap-3">
             <div className="flex items-center gap-1.5 text-xs font-mono">
               {saveStatus === 'saving' && (

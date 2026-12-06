@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   X,
   User,
@@ -10,16 +10,11 @@ import {
   Sparkles,
   Info,
   MailCheck,
-  Check,
-  Copy,
-  RefreshCw,
-  CheckCircle2,
-  XCircle,
-  Globe
+  Lock,
+  Share2
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { VaultItem, StorageUsage } from '../types';
-import { runCloudHealthCheck, CloudHealthResult, resolvedFirebaseConfig } from '../services/firebase';
 import { formatStorageBytes } from '../services/vaultService';
 
 interface SettingsModalProps {
@@ -42,26 +37,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
   const [verificationSent, setVerificationSent] = useState(false);
-
-  const [health, setHealth] = useState<CloudHealthResult | null>(null);
-  const [checkingHealth, setCheckingHealth] = useState(false);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
-
-  const checkCloud = async () => {
-    setCheckingHealth(true);
-    try {
-      const res = await runCloudHealthCheck();
-      setHealth(res);
-    } finally {
-      setCheckingHealth(false);
-    }
-  };
-
-  useEffect(() => {
-    if (isOpen && activeTab === 'security') {
-      checkCloud();
-    }
-  }, [isOpen, activeTab]);
 
   if (!isOpen) return null;
 
@@ -118,29 +93,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     } catch {}
   };
 
-  const vercelEnvSnippet = [
-    `VITE_FIREBASE_API_KEY=${resolvedFirebaseConfig.apiKey}`,
-    `VITE_FIREBASE_AUTH_DOMAIN=${resolvedFirebaseConfig.authDomain}`,
-    `VITE_FIREBASE_PROJECT_ID=${resolvedFirebaseConfig.projectId}`,
-    `VITE_FIREBASE_STORAGE_BUCKET=${resolvedFirebaseConfig.storageBucket}`,
-    `VITE_FIREBASE_MESSAGING_SENDER_ID=${resolvedFirebaseConfig.messagingSenderId}`,
-    `VITE_FIREBASE_APP_ID=${resolvedFirebaseConfig.appId}`,
-    `VITE_FIREBASE_FIRESTORE_DATABASE_ID=${resolvedFirebaseConfig.firestoreDatabaseId}`
-  ].join('\n');
-
-  const copyValue = async (key: string, value: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopiedKey(key);
-      setTimeout(() => setCopiedKey(null), 2000);
-    } catch {}
-  };
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
-      <div className="my-auto w-full max-w-2xl rounded-2xl border border-slate-300 bg-white text-slate-900 shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-2.5 sm:p-4">
+      <div className="w-full max-w-2xl rounded-2xl border border-slate-300 bg-white text-slate-900 shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] animate-in fade-in zoom-in-95 duration-150">
         {/* Armored Vault Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 sm:px-6 py-4 bg-[#0F172A]">
+        <div className="flex items-center justify-between border-b border-slate-800 px-5 sm:px-6 py-4 bg-[#0F172A] shrink-0">
           <h2 className="text-base font-bold text-white">Locker Settings</h2>
           <button
             onClick={onClose}
@@ -152,11 +109,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Responsive Tab Navigation */}
-        <div className="flex border-b border-slate-200 px-3 sm:px-6 bg-[#F8FAFC] text-xs overflow-x-auto whitespace-nowrap">
+        <div className="flex border-b border-slate-200 px-3 sm:px-6 bg-[#F8FAFC] text-xs overflow-x-auto whitespace-nowrap shrink-0">
           {[
             { id: 'profile', label: 'Account Profile' },
             { id: 'storage', label: 'Storage & Export' },
-            { id: 'security', label: 'Security & Cloud' },
+            { id: 'security', label: 'Security & Privacy' },
             { id: 'danger', label: 'Danger Zone', danger: true }
           ].map((tab) => (
             <button
@@ -178,7 +135,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Tab Content */}
-        <div className="p-5 sm:p-6 space-y-6 overflow-y-auto">
+        <div className="p-5 sm:p-6 space-y-6 overflow-y-auto overscroll-contain flex-1 min-h-0">
           {activeTab === 'profile' && (
             <div className="space-y-4">
               <div className="flex items-center gap-4 p-4 rounded-xl border border-slate-200 bg-[#F8FAFC]">
@@ -362,116 +319,43 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {activeTab === 'security' && (
             <div className="space-y-4 text-xs text-slate-700 leading-relaxed">
-              {/* Live Firebase & Vercel Readiness Card */}
-              <div className="p-4 rounded-xl border border-slate-200 bg-[#F8FAFC] space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-slate-900 font-semibold">
-                    <Globe className="w-4 h-4 text-blue-600" />
-                    <span>Cloud Backend & Vercel Readiness</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={checkCloud}
-                    disabled={checkingHealth}
-                    className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] text-slate-700 hover:text-slate-900 disabled:opacity-50"
-                  >
-                    <RefreshCw className={`w-3 h-3 ${checkingHealth ? 'animate-spin' : ''}`} />
-                    <span>Test Connection</span>
-                  </button>
-                </div>
-
-                {health && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px] font-mono pt-1">
-                    <div className="p-2.5 rounded-lg border border-slate-200 bg-white">
-                      <span className="text-slate-500 block mb-0.5">Firestore Reachability</span>
-                      {health.firestoreReachable ? (
-                        <span className="text-emerald-700 font-semibold flex items-center gap-1">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          Connected
-                        </span>
-                      ) : (
-                        <span className="text-rose-600 font-semibold flex items-center gap-1">
-                          <XCircle className="w-3.5 h-3.5" />
-                          Offline / Blocked
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="p-2.5 rounded-lg border border-slate-200 bg-white">
-                      <span className="text-slate-500 block mb-0.5">Config Source</span>
-                      <span className="text-slate-900 font-medium">
-                        {health.configSource === 'env'
-                          ? 'Vercel Env Variables'
-                          : health.configSource === 'mixed'
-                          ? 'Hybrid Env + Fallback'
-                          : 'Bundled Project Config'}
-                      </span>
-                    </div>
-
-                    <div className="p-2.5 rounded-lg border border-slate-200 bg-white">
-                      <span className="text-slate-500 block mb-0.5">Firebase Project</span>
-                      <span className="text-slate-900 truncate block">{health.projectId}</span>
-                    </div>
-
-                    <div className="p-2.5 rounded-lg border border-slate-200 bg-white flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <span className="text-slate-500 block mb-0.5">Current Domain</span>
-                        <span className="text-blue-700 truncate block font-medium">{health.hostname}</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => copyValue('host', health.hostname)}
-                        className="p-1.5 rounded bg-slate-100 text-slate-600 hover:text-slate-900 shrink-0"
-                        title="Copy domain for Firebase Authorized Domains"
-                      >
-                        {copiedKey === 'host' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                <p className="text-[11px] text-slate-600">
-                  Make sure <code className="text-blue-700 font-semibold">{health?.hostname || 'your-app.vercel.app'}</code> is added under{' '}
-                  <strong className="text-slate-900">Firebase Console → Authentication → Settings → Authorized domains</strong>, and enable both{' '}
-                  <strong className="text-slate-900">Google</strong> and <strong className="text-slate-900">Email/Password</strong> providers.
-                </p>
-              </div>
-
-              {/* Copy-Paste Vercel Env Vars */}
-              <div className="p-4 rounded-xl border border-slate-200 bg-[#F8FAFC] space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-900">Vercel Environment Variables</span>
-                  <button
-                    type="button"
-                    onClick={() => copyValue('env', vercelEnvSnippet)}
-                    className="flex items-center gap-1 rounded-lg bg-[#0F172A] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-slate-800"
-                  >
-                    {copiedKey === 'env' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                    <span>{copiedKey === 'env' ? 'Copied All 7 Vars' : 'Copy All (.env)'}</span>
-                  </button>
-                </div>
-                <pre className="text-[10px] font-mono text-slate-200 bg-[#0F172A] border border-slate-800 rounded-lg p-3 overflow-x-auto leading-relaxed">
-                  {vercelEnvSnippet}
-                </pre>
-              </div>
-
               <div className="p-4 rounded-xl border border-slate-200 bg-[#F8FAFC] space-y-2">
                 <div className="flex items-center gap-2 text-blue-700 font-semibold">
                   <Shield className="w-4 h-4" />
-                  <span>Strict Owner Isolation</span>
+                  <span>Private Locker Isolation</span>
                 </div>
                 <p className="text-slate-600 text-[11px]">
-                  All documents and notes are scoped strictly under <code className="text-slate-900">users/{'{uid}'}/items</code>. Firestore security rules isolate private records and enforce server-side share link revocation and expiration.
+                  Every note, link, document, and image is strictly isolated to your authenticated account. Other users cannot view, search, or modify items inside your locker.
                 </p>
               </div>
 
               <div className="p-4 rounded-xl border border-slate-200 bg-[#F8FAFC] space-y-2">
                 <div className="flex items-center gap-2 text-emerald-700 font-semibold">
                   <Info className="w-4 h-4" />
-                  <span>Hybrid Storage Engine (Up to 25 MB/file · 100 MB Account Quota)</span>
+                  <span>Account Storage & File Limits</span>
                 </div>
                 <p className="text-slate-600 text-[11px]">
-                  Files upload to Firebase Cloud Storage (up to 25 MB/file) when enabled, and automatically fall back to free-tier Firestore synchronization for files up to 700 KB within your 100 MB account quota.
+                  Signed-in cloud lockers include 100 MB of total account storage (up to 25 MB per file), synchronized across your devices. Guest offline mode stores up to 10 MB locally in your browser.
+                </p>
+              </div>
+
+              <div className="p-4 rounded-xl border border-slate-200 bg-[#F8FAFC] space-y-2">
+                <div className="flex items-center gap-2 text-amber-700 font-semibold">
+                  <Share2 className="w-4 h-4" />
+                  <span>Controlled Share Links</span>
+                </div>
+                <p className="text-slate-600 text-[11px]">
+                  Vault items remain private by default. When you create a share link, you can restrict access to view-only or downloadable, set an expiration window, and revoke access at any time.
+                </p>
+              </div>
+
+              <div className="p-4 rounded-xl border border-slate-200 bg-[#F8FAFC] space-y-2">
+                <div className="flex items-center gap-2 text-slate-900 font-semibold">
+                  <Lock className="w-4 h-4 text-slate-700" />
+                  <span>Trash & Permanent Deletion</span>
+                </div>
+                <p className="text-slate-600 text-[11px]">
+                  Deleted items move to Trash first so you can restore them if needed. Items in Trash still count toward your account storage until you permanently purge them.
                 </p>
               </div>
             </div>
@@ -513,7 +397,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           )}
         </div>
 
-        <div className="flex justify-end border-t border-slate-200 px-5 sm:px-6 py-3 bg-[#F1F5F9]">
+        <div className="flex justify-end border-t border-slate-200 px-5 sm:px-6 py-3 bg-[#F1F5F9] shrink-0">
           <button
             onClick={onClose}
             className="rounded-lg bg-[#0F172A] px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition-colors min-h-[38px]"

@@ -81,11 +81,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
-      <div className="my-auto w-full max-w-md rounded-2xl border border-slate-300 bg-white shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-2.5 sm:p-4">
+      <div className="w-full max-w-md max-h-[92dvh] rounded-2xl border border-slate-300 bg-white shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
         
         {/* Armored Vault Header */}
-        <div className="relative border-b border-slate-800 px-5 sm:px-6 pt-6 pb-4 bg-[#0F172A]">
+        <div className="relative border-b border-slate-800 px-5 sm:px-6 pt-5 pb-4 bg-[#0F172A] shrink-0">
           <button
             onClick={onClose}
             className="absolute right-4 top-4 rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-white transition-colors"
@@ -108,7 +108,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
           </p>
         </div>
 
-        <div className="p-6 space-y-4 bg-white">
+        <div className="p-5 sm:p-6 space-y-4 bg-white overflow-y-auto overscroll-contain flex-1 min-h-0">
           
           {/* Feedback Alerts */}
           {errorMsg && (
