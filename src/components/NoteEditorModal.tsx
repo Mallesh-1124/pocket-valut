@@ -31,8 +31,8 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   onSaveSuccess,
   onTrash
 }) => {
-  const { currentUser, isGuest } = useAuth();
-  const userId = currentUser?.uid || (isGuest ? 'guest-user' : '');
+  const { currentUser } = useAuth();
+  const userId = currentUser?.uid || 'guest-user';
 
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
@@ -42,13 +42,19 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
 
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestItemRef = useRef<VaultItem | null>(item);
+  const saveSeqRef = useRef(0);
 
-  // Initialize fields on open
   useEffect(() => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    setConfirmDiscardOpen(false);
     if (item) {
       setTitle(item.title);
       setContent(item.content || '');
@@ -68,9 +74,13 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
       setHasUnsavedChanges(false);
       setSaveStatus('idle');
     }
+    return () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+      }
+    };
   }, [item, isOpen]);
 
-  // Prevent leaving window with unsaved changes
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       if (hasUnsavedChanges) {
@@ -82,8 +92,54 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [hasUnsavedChanges]);
 
-  // Debounced auto-save effect
-  const triggerAutoSave = (newTitle: string, newContent: string, newTags: string, fav: boolean, pin: boolean) => {
+  const performSave = async (
+    newTitle: string,
+    newContent: string,
+    newTags: string,
+    fav: boolean,
+    pin: boolean
+  ) => {
+    const seq = ++saveSeqRef.current;
+    const parsedTags = newTags
+      .split(',')
+      .map((t) => t.trim().toLowerCase())
+      .filter((t) => t.length > 0 && t.length <= 30)
+      .slice(0, 15);
+
+    const existing = latestItemRef.current;
+    const currentId = existing?.id || `item_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const updatedItem: VaultItem = {
+      id: currentId,
+      ownerUid: existing?.ownerUid || userId,
+      type: 'note',
+      category: 'note',
+      title: newTitle.trim().substring(0, 200) || 'Untitled Note',
+      content: newContent,
+      tags: parsedTags,
+      isFavorite: fav,
+      isPinned: pin,
+      trashedAt: null,
+      createdAt: existing?.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      schemaVersion: 1
+    };
+
+    const saved = await vaultService.saveItem(updatedItem, Boolean(existing));
+    if (seq === saveSeqRef.current) {
+      latestItemRef.current = saved;
+      setSaveStatus('saved');
+      setHasUnsavedChanges(false);
+      onSaveSuccess(saved);
+    }
+  };
+
+  const triggerAutoSave = (
+    newTitle: string,
+    newContent: string,
+    newTags: string,
+    fav: boolean,
+    pin: boolean
+  ) => {
     setHasUnsavedChanges(true);
     setSaveStatus('saving');
 
@@ -93,34 +149,7 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
 
     debounceTimerRef.current = setTimeout(async () => {
       try {
-        const parsedTags = newTags
-          .split(',')
-          .map((t) => t.trim().toLowerCase())
-          .filter((t) => t.length > 0)
-          .slice(0, 10);
-
-        const currentId = latestItemRef.current?.id || `item_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-        const updatedItem: VaultItem = {
-          id: currentId,
-          ownerUid: userId,
-          type: 'note',
-          category: 'note',
-          title: newTitle.trim() || 'Untitled Note',
-          content: newContent,
-          tags: parsedTags,
-          isFavorite: fav,
-          isPinned: pin,
-          trashedAt: null,
-          createdAt: latestItemRef.current?.createdAt || new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-          schemaVersion: 1
-        };
-
-        const saved = await vaultService.saveItem(updatedItem);
-        latestItemRef.current = saved;
-        setSaveStatus('saved');
-        setHasUnsavedChanges(false);
-        onSaveSuccess(saved);
+        await performSave(newTitle, newContent, newTags, fav, pin);
       } catch (e) {
         console.error('Auto-save error:', e);
         setSaveStatus('error');
@@ -158,38 +187,12 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   const handleManualSave = async () => {
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
     }
     setSaveStatus('saving');
     try {
-      const parsedTags = tagsInput
-        .split(',')
-        .map((t) => t.trim().toLowerCase())
-        .filter((t) => t.length > 0)
-        .slice(0, 10);
-
-      const currentId = latestItemRef.current?.id || `item_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-      const updatedItem: VaultItem = {
-        id: currentId,
-        ownerUid: userId,
-        type: 'note',
-        category: 'note',
-        title: title.trim() || 'Untitled Note',
-        content,
-        tags: parsedTags,
-        isFavorite,
-        isPinned,
-        trashedAt: null,
-        createdAt: latestItemRef.current?.createdAt || new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        schemaVersion: 1
-      };
-
-      const saved = await vaultService.saveItem(updatedItem);
-      latestItemRef.current = saved;
-      setSaveStatus('saved');
-      setHasUnsavedChanges(false);
-      onSaveSuccess(saved);
-    } catch (e) {
+      await performSave(title, content, tagsInput, isFavorite, isPinned);
+    } catch {
       setSaveStatus('error');
     }
   };
@@ -204,8 +207,8 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
 
   const handleClose = () => {
     if (hasUnsavedChanges) {
-      const confirmLeave = window.confirm('You have unsaved edits. Are you sure you want to close?');
-      if (!confirmLeave) return;
+      setConfirmDiscardOpen(true);
+      return;
     }
     onClose();
   };
@@ -216,13 +219,11 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   const charCount = content.length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="w-full max-w-4xl h-[85vh] rounded-2xl border border-slate-800 bg-[#111827] shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
-        
-        {/* Top bar with auto-save indicator, actions, and close */}
-        <div className="flex items-center justify-between border-b border-slate-800 px-6 py-3 bg-[#0B0F19]/80">
-          <div className="flex items-center gap-3">
-            {/* Auto-save status feedback badge */}
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-2 sm:p-4 overflow-y-auto">
+      <div className="my-auto w-full max-w-4xl h-[92dvh] sm:h-[85vh] rounded-2xl border border-slate-800 bg-[#111827] shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
+        {/* Top bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 sm:px-6 py-3 bg-[#0B0F19]/80">
+          <div className="flex items-center gap-2 sm:gap-3">
             <div className="flex items-center gap-1.5 text-xs font-mono">
               {saveStatus === 'saving' && (
                 <span className="flex items-center gap-1.5 text-indigo-400">
@@ -233,13 +234,14 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
               {saveStatus === 'saved' && (
                 <span className="flex items-center gap-1.5 text-emerald-400">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Saved to Vault</span>
+                  <span className="hidden xs:inline sm:inline">Saved to Vault</span>
+                  <span className="sm:hidden">Saved</span>
                 </span>
               )}
               {saveStatus === 'error' && (
                 <span className="flex items-center gap-1.5 text-rose-400">
                   <AlertCircle className="w-3.5 h-3.5" />
-                  <span>Sync error (saved locally)</span>
+                  <span>Save failed</span>
                 </span>
               )}
               {saveStatus === 'idle' && (
@@ -249,37 +251,39 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
 
             <button
               onClick={handleToggleFavorite}
-              className={`p-1.5 rounded-lg border border-slate-800 transition-colors ${
+              className={`p-2 rounded-lg border border-slate-800 transition-colors ${
                 isFavorite ? 'text-amber-400 bg-amber-950/20' : 'text-slate-500 hover:text-white'
               }`}
               title="Favorite"
+              aria-label="Toggle favorite"
             >
               <Star className={`w-3.5 h-3.5 ${isFavorite ? 'fill-amber-400' : ''}`} />
             </button>
 
             <button
               onClick={handleTogglePin}
-              className={`p-1.5 rounded-lg border border-slate-800 transition-colors ${
+              className={`p-2 rounded-lg border border-slate-800 transition-colors ${
                 isPinned ? 'text-indigo-400 bg-indigo-950/20' : 'text-slate-500 hover:text-white'
               }`}
               title="Pin"
+              aria-label="Toggle pin"
             >
               <Pin className={`w-3.5 h-3.5 ${isPinned ? 'fill-indigo-400' : ''}`} />
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               onClick={handleCopyClipboard}
-              className="flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
+              className="flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-2 text-xs text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
             >
               {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copied ? 'Copied' : 'Copy'}</span>
+              <span className="hidden sm:inline">{copied ? 'Copied' : 'Copy'}</span>
             </button>
 
             <button
               onClick={handleManualSave}
-              className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 transition-colors"
+              className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-500 transition-colors"
             >
               <Save className="w-3.5 h-3.5" />
               <span>Save</span>
@@ -287,26 +291,57 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
 
             <button
               onClick={handleClose}
-              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white transition-colors ml-2"
+              className="rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-white transition-colors"
+              aria-label="Close note editor"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
+        {/* Inline Unsaved Warning Banner (Replaces window.confirm) */}
+        {confirmDiscardOpen && (
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-950/40 border-b border-amber-500/30 px-4 sm:px-6 py-2.5 text-xs text-amber-200">
+            <span>You have unsaved edits in progress.</span>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={async () => {
+                  await handleManualSave();
+                  setConfirmDiscardOpen(false);
+                  onClose();
+                }}
+                className="rounded-md bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-500"
+              >
+                Save & Close
+              </button>
+              <button
+                onClick={() => {
+                  if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+                  setConfirmDiscardOpen(false);
+                  onClose();
+                }}
+                className="rounded-md border border-rose-500/30 bg-rose-950/30 px-3 py-1.5 text-rose-300 hover:bg-rose-950/50"
+              >
+                Discard
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Note Title Input */}
-        <div className="px-6 pt-4 pb-2 bg-[#111827]">
+        <div className="px-4 sm:px-6 pt-4 pb-2 bg-[#111827]">
           <input
             type="text"
             value={title}
             onChange={(e) => handleTitleChange(e.target.value)}
             placeholder="Note Title..."
-            className="w-full text-lg font-bold text-white placeholder-slate-600 bg-transparent border-none focus:outline-none"
+            maxLength={200}
+            className="w-full text-base sm:text-lg font-bold text-white placeholder-slate-600 bg-transparent border-none focus:outline-none"
           />
         </div>
 
         {/* Tags Row */}
-        <div className="px-6 py-2 border-b border-slate-800/80 bg-[#111827] flex items-center gap-2">
+        <div className="px-4 sm:px-6 py-2 border-b border-slate-800/80 bg-[#111827] flex items-center gap-2">
           <Tag className="w-3.5 h-3.5 text-slate-500 shrink-0" />
           <input
             type="text"
@@ -317,8 +352,8 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
           />
         </div>
 
-        {/* Main Note Markdown/Text Body */}
-        <div className="flex-1 p-6 bg-[#0E1422] overflow-y-auto">
+        {/* Main Note Body */}
+        <div className="flex-1 p-4 sm:p-6 bg-[#0E1422] overflow-y-auto">
           <textarea
             value={content}
             onChange={(e) => handleContentChange(e.target.value)}
@@ -328,29 +363,29 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
         </div>
 
         {/* Footer Metrics */}
-        <div className="flex items-center justify-between border-t border-slate-800 px-6 py-2.5 bg-[#0B0F19]/80 text-[11px] font-mono text-slate-500">
+        <div className="flex items-center justify-between border-t border-slate-800 px-4 sm:px-6 py-2.5 bg-[#0B0F19]/80 text-[11px] font-mono text-slate-500">
           <div className="flex items-center gap-3">
             <span>{wordCount} word{wordCount === 1 ? '' : 's'}</span>
             <span aria-hidden="true">·</span>
-            <span>{charCount} character{charCount === 1 ? '' : 's'}</span>
+            <span>{charCount} char{charCount === 1 ? '' : 's'}</span>
           </div>
 
           {latestItemRef.current && (
             <button
               onClick={() => {
                 if (latestItemRef.current) {
+                  if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
                   onTrash(latestItemRef.current);
                   onClose();
                 }
               }}
-              className="text-rose-400 hover:text-rose-300 flex items-center gap-1"
+              className="text-rose-400 hover:text-rose-300 flex items-center gap-1 py-1"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Trash Note</span>
             </button>
           )}
         </div>
-
       </div>
     </div>
   );

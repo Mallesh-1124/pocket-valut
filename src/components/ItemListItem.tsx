@@ -8,8 +8,7 @@ import {
   Pin,
   Share2,
   Trash2,
-  Download,
-  ExternalLink
+  Edit3
 } from 'lucide-react';
 import { VaultItem } from '../types';
 
@@ -18,6 +17,7 @@ interface ItemListItemProps {
   onPreview: (item: VaultItem) => void;
   onToggleFavorite: (item: VaultItem) => void;
   onTogglePin: (item: VaultItem) => void;
+  onEdit: (item: VaultItem) => void;
   onShare: (item: VaultItem) => void;
   onTrash: (item: VaultItem) => void;
 }
@@ -27,6 +27,7 @@ export const ItemListItem: React.FC<ItemListItemProps> = ({
   onPreview,
   onToggleFavorite,
   onTogglePin,
+  onEdit,
   onShare,
   onTrash
 }) => {
@@ -67,11 +68,10 @@ export const ItemListItem: React.FC<ItemListItemProps> = ({
   return (
     <div
       onClick={() => onPreview(item)}
-      className="group flex items-center justify-between gap-4 px-4 py-3 rounded-lg border border-slate-800/80 bg-[#111827]/60 hover:bg-[#111827] hover:border-slate-700 transition-colors cursor-pointer"
+      className="group flex items-center justify-between gap-3 sm:gap-4 px-3 sm:px-4 py-3 rounded-lg border border-slate-800/80 bg-[#111827]/60 hover:bg-[#111827] hover:border-slate-700 transition-colors cursor-pointer"
     >
-      {/* Title & Icon */}
       <div className="flex items-center gap-3 min-w-0 flex-1">
-        <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
+        <div className="p-1.5 rounded bg-slate-900 border border-slate-800 shrink-0">
           {renderIcon()}
         </div>
 
@@ -93,7 +93,6 @@ export const ItemListItem: React.FC<ItemListItemProps> = ({
         </div>
       </div>
 
-      {/* Tags */}
       <div className="hidden md:flex items-center gap-2 text-xs text-slate-500 truncate max-w-[150px]">
         {item.tags?.map((t) => (
           <span key={t} className="text-[11px] text-slate-400 truncate">
@@ -102,43 +101,63 @@ export const ItemListItem: React.FC<ItemListItemProps> = ({
         ))}
       </div>
 
-      {/* Size */}
-      <div className="hidden sm:block text-right font-mono text-[11px] text-slate-400 tabular-nums w-16">
+      <div className="hidden sm:block text-right font-mono text-[11px] text-slate-400 tabular-nums w-16 shrink-0">
         {formatBytes(item.sizeBytes)}
       </div>
 
-      {/* Date */}
-      <div className="hidden lg:block text-right font-mono text-[11px] text-slate-500 tabular-nums w-24">
+      <div className="hidden lg:block text-right font-mono text-[11px] text-slate-500 tabular-nums w-24 shrink-0">
         {formatDate(item.updatedAt || item.createdAt)}
       </div>
 
-      {/* Action Buttons */}
       <div
-        className="flex items-center gap-1 opacity-70 group-hover:opacity-100 transition-opacity"
+        className="flex items-center gap-0.5 sm:gap-1 opacity-90 sm:opacity-75 sm:group-hover:opacity-100 transition-opacity shrink-0"
         onClick={(e) => e.stopPropagation()}
       >
         <button
           onClick={() => onToggleFavorite(item)}
-          className={`p-1 rounded hover:bg-slate-800 transition-colors ${
+          className={`p-1.5 rounded hover:bg-slate-800 transition-colors ${
             item.isFavorite ? 'text-amber-400' : 'text-slate-500 hover:text-slate-300'
           }`}
           title="Favorite"
+          aria-label="Toggle favorite"
         >
           <Star className={`w-3.5 h-3.5 ${item.isFavorite ? 'fill-amber-400' : ''}`} />
         </button>
 
         <button
+          onClick={() => onTogglePin(item)}
+          className={`hidden sm:inline-flex p-1.5 rounded hover:bg-slate-800 transition-colors ${
+            item.isPinned ? 'text-indigo-400' : 'text-slate-500 hover:text-slate-300'
+          }`}
+          title="Pin"
+          aria-label="Toggle pin"
+        >
+          <Pin className={`w-3.5 h-3.5 ${item.isPinned ? 'fill-indigo-400' : ''}`} />
+        </button>
+
+        <button
+          onClick={() => onEdit(item)}
+          className="p-1.5 rounded text-slate-500 hover:text-white hover:bg-slate-800 transition-colors"
+          title="Edit"
+          aria-label="Edit item"
+        >
+          <Edit3 className="w-3.5 h-3.5" />
+        </button>
+
+        <button
           onClick={() => onShare(item)}
-          className="p-1 rounded text-slate-500 hover:text-indigo-400 hover:bg-slate-800 transition-colors"
+          className="p-1.5 rounded text-slate-500 hover:text-indigo-400 hover:bg-slate-800 transition-colors"
           title="Share"
+          aria-label="Share item"
         >
           <Share2 className="w-3.5 h-3.5" />
         </button>
 
         <button
           onClick={() => onTrash(item)}
-          className="p-1 rounded text-slate-500 hover:text-rose-400 hover:bg-slate-800 transition-colors"
+          className="p-1.5 rounded text-slate-500 hover:text-rose-400 hover:bg-slate-800 transition-colors"
           title="Delete"
+          aria-label="Delete item"
         >
           <Trash2 className="w-3.5 h-3.5" />
         </button>

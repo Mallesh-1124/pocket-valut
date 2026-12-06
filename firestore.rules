@@ -2,17 +2,17 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Default-deny catch-all
+    // Pillar 0: Default-deny catch-all safety net
     match /{document=**} {
       allow read, write: if false;
     }
 
-    // Connection health check
+    // Boot-time connection health check document
     match /test/{docId} {
-      allow get: if true;
+      allow get: if docId == 'connection';
     }
 
-    // Helper functions
+    // Core identity and static validation primitives
     function isSignedIn() {
       return request.auth != null;
     }
@@ -22,7 +22,7 @@ service cloud.firestore {
     }
 
     function isValidId(id) {
-      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
     function incoming() {
@@ -33,76 +33,223 @@ service cloud.firestore {
       return resource.data;
     }
 
-    // Validation for User Profile
-    function isValidUserProfile(data) {
+    // Validation Blueprint: UserProfile
+    function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['email', 'storageUsedBytes', 'itemCount']) &&
-             data.email is string && data.email.size() <= 200 &&
-             data.storageUsedBytes is number && data.storageUsedBytes >= 0 &&
-             data.itemCount is number && data.itemCount >= 0;
+             data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'storageUsedBytes', 'itemCount', 'createdAt', 'updatedAt']) &&
+             (!('uid' in data) || (data.uid == userId && isValidId(data.uid))) &&
+             (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100)) &&
+             data.email is string && data.email.size() > 0 && data.email.size() <= 200 &&
+             (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500)) &&
+             data.storageUsedBytes is number && data.storageUsedBytes >= 0 && data.storageUsedBytes <= 10737418240 &&
+             data.itemCount is number && data.itemCount >= 0 && data.itemCount <= 100000 &&
+             (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64)) &&
+             (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
 
-    // Validation for Vault Item
+    // Validation Blueprint: VaultItem
     function isValidVaultItem(data, ownerId, itemId) {
       return data.keys().hasAll(['id', 'ownerUid', 'type', 'title', 'createdAt', 'updatedAt']) &&
-             data.id == itemId &&
-             data.ownerUid == ownerId &&
+             data.keys().hasOnly([
+               'id', 'ownerUid', 'type', 'category', 'title', 'content', 'url',
+               'originalFileName', 'mimeType', 'sizeBytes', 'storagePath', 'downloadUrl',
+               'storageBackend', 'blobId', 'tags', 'isFavorite', 'isPinned',
+               'trashedAt', 'createdAt', 'updatedAt', 'schemaVersion'
+             ]) &&
+             data.id == itemId && isValidId(data.id) &&
+             data.ownerUid == ownerId && isValidId(data.ownerUid) &&
              data.type in ['note', 'file', 'link'] &&
+             (!('category' in data) || data.category in ['note', 'document', 'image', 'link']) &&
              data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
-             (!('sizeBytes' in data) || (data.sizeBytes is number && data.sizeBytes <= 26214400)) &&
-             (!('tags' in data) || (data.tags is list && data.tags.size() <= 15));
+             (!('content' in data) || (data.content is string && data.content.size() <= 100000)) &&
+             (!('url' in data) || (data.url is string && data.url.size() <= 2000)) &&
+             (!('originalFileName' in data) || (data.originalFileName is string && data.originalFileName.size() <= 255)) &&
+             (!('mimeType' in data) || (data.mimeType is string && data.mimeType.size() <= 128)) &&
+             (!('sizeBytes' in data) || (data.sizeBytes is number && data.sizeBytes >= 0 && data.sizeBytes <= 26214400)) &&
+             (!('storagePath' in data) || (data.storagePath is string && data.storagePath.size() <= 500)) &&
+             (!('downloadUrl' in data) || (data.downloadUrl is string && data.downloadUrl.size() <= 2000)) &&
+             (!('storageBackend' in data) || data.storageBackend in ['storage', 'firestore', 'local']) &&
+             (!('blobId' in data) || isValidId(data.blobId)) &&
+             (!('tags' in data) || (
+               data.tags is list &&
+               data.tags.size() <= 15 &&
+               (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() <= 40))
+             )) &&
+             (!('isFavorite' in data) || data.isFavorite is bool) &&
+             (!('isPinned' in data) || data.isPinned is bool) &&
+             (!('trashedAt' in data) || data.trashedAt == null || (data.trashedAt is string && data.trashedAt.size() <= 64)) &&
+             data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64 &&
+             data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 64 &&
+             (!('schemaVersion' in data) || (data.schemaVersion is number && data.schemaVersion >= 1 && data.schemaVersion <= 10));
     }
 
-    // Validation for Share Link
+    // Validation Blueprint: Private FileBlob (Spark free-tier fallback <= 700 KB binary)
+    function isValidFileBlob(data, ownerId, blobId) {
+      return data.keys().hasAll(['id', 'ownerUid', 'fileName', 'mimeType', 'sizeBytes', 'dataUrl', 'createdAt']) &&
+             data.keys().hasOnly(['id', 'ownerUid', 'fileName', 'mimeType', 'sizeBytes', 'dataUrl', 'createdAt']) &&
+             data.id == blobId && isValidId(data.id) &&
+             data.ownerUid == ownerId && isValidId(data.ownerUid) &&
+             data.fileName is string && data.fileName.size() > 0 && data.fileName.size() <= 255 &&
+             data.mimeType is string && data.mimeType.size() > 0 && data.mimeType.size() <= 128 &&
+             data.sizeBytes is number && data.sizeBytes >= 0 && data.sizeBytes <= 716800 &&
+             data.dataUrl is string && data.dataUrl.size() > 0 && data.dataUrl.size() <= 980000 &&
+             data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64;
+    }
+
+    // Validation Blueprint: ActivityLog
+    function isValidActivityLog(data, ownerId, activityId) {
+      return data.keys().hasAll(['id', 'ownerUid', 'action', 'itemTitle', 'itemCategory', 'timestamp']) &&
+             data.keys().hasOnly(['id', 'ownerUid', 'action', 'itemTitle', 'itemCategory', 'details', 'timestamp']) &&
+             data.id == activityId && isValidId(data.id) &&
+             data.ownerUid == ownerId && isValidId(data.ownerUid) &&
+             data.action is string && data.action.size() > 0 && data.action.size() <= 64 &&
+             data.itemTitle is string && data.itemTitle.size() > 0 && data.itemTitle.size() <= 200 &&
+             data.itemCategory is string && data.itemCategory.size() > 0 && data.itemCategory.size() <= 64 &&
+             (!('details' in data) || (data.details is string && data.details.size() <= 500)) &&
+             data.timestamp is string && data.timestamp.size() > 0 && data.timestamp.size() <= 64;
+    }
+
+    // Validation Blueprint: ShareLink snapshot
+    function isValidShareSnapshot(snap) {
+      return snap is map &&
+             snap.keys().hasOnly([
+               'title', 'type', 'category', 'content', 'url', 'downloadUrl',
+               'storageBackend', 'blobId', 'originalFileName', 'mimeType', 'sizeBytes'
+             ]) &&
+             (!('title' in snap) || (snap.title is string && snap.title.size() <= 200)) &&
+             (!('type' in snap) || snap.type in ['note', 'file', 'link']) &&
+             (!('category' in snap) || snap.category in ['note', 'document', 'image', 'link']) &&
+             (!('content' in snap) || (snap.content is string && snap.content.size() <= 100000)) &&
+             (!('url' in snap) || (snap.url is string && snap.url.size() <= 2000)) &&
+             (!('downloadUrl' in snap) || (snap.downloadUrl is string && snap.downloadUrl.size() <= 2000)) &&
+             (!('storageBackend' in snap) || snap.storageBackend in ['storage', 'firestore', 'local']) &&
+             (!('blobId' in snap) || isValidId(snap.blobId)) &&
+             (!('originalFileName' in snap) || (snap.originalFileName is string && snap.originalFileName.size() <= 255)) &&
+             (!('mimeType' in snap) || (snap.mimeType is string && snap.mimeType.size() <= 128)) &&
+             (!('sizeBytes' in snap) || (snap.sizeBytes is number && snap.sizeBytes >= 0 && snap.sizeBytes <= 26214400));
+    }
+
+    // Validation Blueprint: ShareLink
     function isValidShareLink(data, ownerId, shareId) {
-      return data.keys().hasAll(['id', 'ownerUid', 'itemId', 'token', 'permission', 'createdAt']) &&
-             data.id == shareId &&
-             data.ownerUid == ownerId &&
+      return data.keys().hasAll(['id', 'ownerUid', 'itemId', 'token', 'permission', 'createdAt', 'accessCount']) &&
+             data.keys().hasOnly([
+               'id', 'ownerUid', 'itemId', 'token', 'permission', 'createdAt',
+               'expiresAt', 'expiresAtTs', 'revokedAt', 'accessCount', 'itemSnapshot'
+             ]) &&
+             data.id == shareId && isValidId(data.id) &&
+             data.ownerUid == ownerId && isValidId(data.ownerUid) &&
+             isValidId(data.itemId) &&
+             isValidId(data.token) &&
              data.permission in ['view', 'download'] &&
-             isValidId(data.token);
+             data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64 &&
+             (!('expiresAt' in data) || data.expiresAt == null || (data.expiresAt is string && data.expiresAt.size() <= 64)) &&
+             (!('expiresAtTs' in data) || data.expiresAtTs == null || data.expiresAtTs is timestamp) &&
+             (!('revokedAt' in data) || data.revokedAt == null || (data.revokedAt is string && data.revokedAt.size() <= 64)) &&
+             data.accessCount is number && data.accessCount >= 0 && data.accessCount <= 10000000 &&
+             (!('itemSnapshot' in data) || isValidShareSnapshot(data.itemSnapshot));
     }
 
-    // Users Collection
-    match /users/{userId} {
-      allow get: if isOwner(userId);
-      allow list: if false; // Disallow querying user profiles broadly
-      allow create: if isOwner(userId) && isValidId(userId) && isValidUserProfile(incoming());
-      allow update: if isOwner(userId) && isValidUserProfile(incoming());
-      allow delete: if isOwner(userId);
+    // Validation Blueprint: SharePayload (shared attachment fallback)
+    function isValidSharePayload(data, ownerId, shareId) {
+      return data.keys().hasAll(['id', 'ownerUid', 'shareId', 'fileName', 'mimeType', 'sizeBytes', 'dataUrl', 'createdAt']) &&
+             data.keys().hasOnly(['id', 'ownerUid', 'shareId', 'fileName', 'mimeType', 'sizeBytes', 'dataUrl', 'createdAt']) &&
+             data.id == 'data' &&
+             data.ownerUid == ownerId && isValidId(data.ownerUid) &&
+             data.shareId == shareId && isValidId(data.shareId) &&
+             data.fileName is string && data.fileName.size() > 0 && data.fileName.size() <= 255 &&
+             data.mimeType is string && data.mimeType.size() > 0 && data.mimeType.size() <= 128 &&
+             data.sizeBytes is number && data.sizeBytes >= 0 && data.sizeBytes <= 716800 &&
+             data.dataUrl is string && data.dataUrl.size() > 0 && data.dataUrl.size() <= 980000 &&
+             data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64;
+    }
 
-      // Subcollection: Items
+    function isShareActive(shareData) {
+      return shareData.revokedAt == null &&
+             (!('expiresAtTs' in shareData) || shareData.expiresAtTs == null || request.time < shareData.expiresAtTs);
+    }
+
+    // Users Collection (PII strictly isolated to owner)
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && isValidId(userId) && isValidUserProfile(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(userId) && isValidUserProfile(incoming(), userId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'storageUsedBytes', 'itemCount', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Subcollection: Locker Items
       match /items/{itemId} {
         allow get: if isOwner(userId) && isValidId(itemId);
         allow list: if isOwner(userId);
         allow create: if isOwner(userId) && isValidId(itemId) && isValidVaultItem(incoming(), userId, itemId);
-        allow update: if isOwner(userId) && isValidId(itemId) && 
+        allow update: if isOwner(userId) && isValidId(itemId) && isValidVaultItem(incoming(), userId, itemId) &&
                          incoming().ownerUid == existing().ownerUid &&
                          incoming().id == existing().id &&
-                         incoming().createdAt == existing().createdAt &&
-                         isValidVaultItem(incoming(), userId, itemId);
+                         incoming().type == existing().type &&
+                         incoming().createdAt == existing().createdAt && (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['isFavorite', 'updatedAt']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['isPinned', 'updatedAt']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['trashedAt', 'updatedAt']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'title', 'category', 'content', 'url', 'originalFileName', 'mimeType',
+                             'sizeBytes', 'storagePath', 'downloadUrl', 'storageBackend', 'blobId',
+                             'tags', 'isFavorite', 'isPinned', 'trashedAt', 'updatedAt', 'schemaVersion'
+                           ])
+                         );
         allow delete: if isOwner(userId) && isValidId(itemId);
       }
 
-      // Subcollection: Activities
+      // Subcollection: Private Firestore File Blobs (<= 700 KB fallback)
+      match /fileBlobs/{blobId} {
+        allow get: if isOwner(userId) && isValidId(blobId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(blobId) && isValidFileBlob(incoming(), userId, blobId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(blobId);
+      }
+
+      // Subcollection: Audit Activities
       match /activities/{activityId} {
         allow get: if isOwner(userId) && isValidId(activityId);
         allow list: if isOwner(userId);
-        allow create: if isOwner(userId) && isValidId(activityId) && incoming().ownerUid == userId;
+        allow create: if isOwner(userId) && isValidId(activityId) && isValidActivityLog(incoming(), userId, activityId);
+        allow update: if false;
         allow delete: if isOwner(userId) && isValidId(activityId);
       }
     }
 
-    // Share Links Collection
+    // Controlled Share Links Collection
     match /shareLinks/{shareId} {
-      // Anyone with the share ID can read if unexpired and unrevoked; owner can always read
       allow get: if isValidId(shareId) && (
-        (existing().revokedAt == null && (existing().expiresAt == null || request.time < timestamp.date(2099, 1, 1))) ||
+        isShareActive(existing()) ||
         (isSignedIn() && existing().ownerUid == request.auth.uid)
       );
-      // Only owner can list their own share links
       allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
       allow create: if isSignedIn() && isValidId(shareId) && isValidShareLink(incoming(), request.auth.uid, shareId);
-      allow update: if isSignedIn() && existing().ownerUid == request.auth.uid && incoming().ownerUid == existing().ownerUid;
-      allow delete: if isSignedIn() && existing().ownerUid == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(shareId) &&
+                       existing().ownerUid == request.auth.uid &&
+                       isValidShareLink(incoming(), existing().ownerUid, shareId) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().id == existing().id &&
+                       incoming().itemId == existing().itemId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['revokedAt', 'expiresAt', 'expiresAtTs']);
+      allow delete: if isSignedIn() && isValidId(shareId) && existing().ownerUid == request.auth.uid;
+
+      // Companion Share Attachment Payload (Master-gated by parent ShareLink state)
+      match /payload/{payloadId} {
+        allow get: if isValidId(shareId) && payloadId == 'data' && (
+          isShareActive(get(/databases/$(database)/documents/shareLinks/$(shareId)).data) ||
+          (isSignedIn() && get(/databases/$(database)/documents/shareLinks/$(shareId)).data.ownerUid == request.auth.uid)
+        );
+        allow list: if false;
+        allow create: if isSignedIn() && isValidId(shareId) && payloadId == 'data' &&
+                         isValidSharePayload(incoming(), request.auth.uid, shareId) &&
+                         get(/databases/$(database)/documents/shareLinks/$(shareId)).data.ownerUid == request.auth.uid;
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(shareId) && payloadId == 'data' &&
+                         get(/databases/$(database)/documents/shareLinks/$(shareId)).data.ownerUid == request.auth.uid;
+      }
     }
   }
 }

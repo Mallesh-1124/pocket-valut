@@ -21,18 +21,20 @@ interface ShareModalProps {
   item: VaultItem | null;
   isOpen: boolean;
   onClose: () => void;
+  onPreviewShare?: (shareId: string) => void;
 }
 
 export const ShareModal: React.FC<ShareModalProps> = ({
   item,
   isOpen,
-  onClose
+  onClose,
+  onPreviewShare
 }) => {
-  const { currentUser, isGuest } = useAuth();
-  const userId = currentUser?.uid || (isGuest ? 'guest-user' : '');
+  const { currentUser } = useAuth();
+  const userId = currentUser?.uid || 'guest-user';
 
   const [permission, setPermission] = useState<'view' | 'download'>('view');
-  const [expiryHours, setExpiryHours] = useState<number>(24); // default 24h
+  const [expiryHours, setExpiryHours] = useState<number>(24);
   const [isCreating, setIsCreating] = useState(false);
   const [createdShare, setCreatedShare] = useState<ShareLink | null>(null);
   const [copied, setCopied] = useState(false);
@@ -69,7 +71,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     if (!createdShare) return;
     setIsRevoking(true);
     try {
-      await vaultService.revokeShareLink(userId, createdShare.id);
+      await vaultService.revokeShareLink(userId, createdShare.id, item.title);
       setCreatedShare({ ...createdShare, revokedAt: new Date().toISOString() });
     } catch {
       setErrorMsg('Failed to revoke link');
@@ -93,29 +95,29 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-[#111827] shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-        
+      <div className="my-auto w-full max-w-lg rounded-2xl border border-slate-800 bg-[#111827] shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 px-6 py-4 bg-[#0B0F19]/60">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-lg bg-indigo-600/20 text-indigo-400">
+        <div className="flex items-center justify-between border-b border-slate-800 px-5 sm:px-6 py-4 bg-[#0B0F19]/60">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-2 rounded-lg bg-indigo-600/20 text-indigo-400 shrink-0">
               <Share2 className="w-4 h-4" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h3 className="text-sm font-semibold text-white">Share Vault Item</h3>
-              <p className="text-[11px] text-slate-400 truncate max-w-xs">{item.title}</p>
+              <p className="text-[11px] text-slate-400 truncate">{item.title}</p>
             </div>
           </div>
 
           <button
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white transition-colors"
+            className="rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-white transition-colors shrink-0"
+            aria-label="Close share modal"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-6 space-y-5">
+        <div className="p-5 sm:p-6 space-y-5">
           {errorMsg && (
             <div className="p-3 rounded-lg border border-rose-500/30 bg-rose-950/40 text-xs text-rose-300">
               {errorMsg}
@@ -124,12 +126,11 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
           {!createdShare ? (
             <div className="space-y-4">
-              {/* Permission Level Selector */}
               <div>
                 <label className="text-xs font-semibold text-slate-300 block mb-2">
                   Access Permission
                 </label>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <button
                     type="button"
                     onClick={() => setPermission('view')}
@@ -164,13 +165,12 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                 </div>
               </div>
 
-              {/* Expiration Timer Selector */}
               <div>
                 <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5 mb-2">
                   <Clock className="w-3.5 h-3.5 text-slate-400" />
                   <span>Link Expiration</span>
                 </label>
-                <div className="grid grid-cols-4 gap-2 text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                   {[
                     { label: '1 Hour', hours: 1 },
                     { label: '24 Hours', hours: 24 },
@@ -181,7 +181,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                       key={option.label}
                       type="button"
                       onClick={() => setExpiryHours(option.hours)}
-                      className={`py-2 px-2 rounded-lg border text-center transition-colors ${
+                      className={`py-2.5 px-2 rounded-lg border text-center transition-colors min-h-[40px] ${
                         expiryHours === option.hours
                           ? 'border-indigo-500 bg-indigo-600/20 text-indigo-300 font-semibold'
                           : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:border-slate-700'
@@ -196,7 +196,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
               <div className="p-3 rounded-lg border border-slate-800 bg-[#0B0F19] text-[11px] text-slate-400 leading-relaxed flex items-start gap-2">
                 <Shield className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
                 <span>
-                  PocketVault items are strictly private by default. Creating this link provides a revocable token without exposing your master account or bucket credentials.
+                  PocketVault items are strictly private by default. Creating this link provides a revocable token without exposing your account credentials.
                 </span>
               </div>
 
@@ -204,7 +204,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                 <button
                   onClick={handleGenerateLink}
                   disabled={isCreating}
-                  className="w-full flex items-center justify-center gap-2 rounded-xl bg-indigo-600 py-2.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50 transition-colors"
+                  className="w-full flex items-center justify-center gap-2 rounded-xl bg-indigo-600 py-3 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50 transition-colors min-h-[44px]"
                 >
                   {isCreating ? (
                     <>
@@ -221,7 +221,6 @@ export const ShareModal: React.FC<ShareModalProps> = ({
               </div>
             </div>
           ) : (
-            /* Share Link Generated State */
             <div className="space-y-4 animate-in fade-in duration-150">
               {createdShare.revokedAt ? (
                 <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-950/40 text-center space-y-2">
@@ -242,11 +241,11 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                         type="text"
                         readOnly
                         value={shareUrl}
-                        className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-indigo-300 font-mono focus:outline-none"
+                        className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-indigo-300 font-mono focus:outline-none"
                       />
                       <button
                         onClick={handleCopyLink}
-                        className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 transition-colors shrink-0"
+                        className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-500 transition-colors shrink-0 min-h-[38px]"
                       >
                         {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                         <span>{copied ? 'Copied' : 'Copy'}</span>
@@ -267,24 +266,39 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="pt-2 flex gap-2">
+                  <div className="pt-2 flex flex-col sm:flex-row gap-2">
                     <button
                       onClick={handleRevoke}
                       disabled={isRevoking}
-                      className="flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-950/20 py-2 text-xs font-medium text-rose-300 hover:bg-rose-950/40 transition-colors"
+                      className="flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-950/20 py-2.5 text-xs font-medium text-rose-300 hover:bg-rose-950/40 transition-colors min-h-[42px]"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>Revoke Link Immediately</span>
                     </button>
-                    <a
-                      href={shareUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-4 py-2 text-xs text-slate-300 hover:text-white"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span>Test View</span>
-                    </a>
+                    {onPreviewShare ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const id = createdShare.id;
+                          onClose();
+                          onPreviewShare(id);
+                        }}
+                        className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-4 py-2.5 text-xs text-slate-300 hover:text-white min-h-[42px]"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Test View</span>
+                      </button>
+                    ) : (
+                      <a
+                        href={shareUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-4 py-2.5 text-xs text-slate-300 hover:text-white min-h-[42px]"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Test View</span>
+                      </a>
+                    )}
                   </div>
                 </>
               )}
@@ -292,16 +306,14 @@ export const ShareModal: React.FC<ShareModalProps> = ({
           )}
         </div>
 
-        {/* Footer */}
-        <div className="flex justify-end border-t border-slate-800 px-6 py-3 bg-[#0B0F19]/60">
+        <div className="flex justify-end border-t border-slate-800 px-5 sm:px-6 py-3 bg-[#0B0F19]/60">
           <button
             onClick={onClose}
-            className="rounded-lg bg-slate-800 px-4 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 transition-colors"
+            className="rounded-lg bg-slate-800 px-4 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 transition-colors min-h-[38px]"
           >
             Done
           </button>
         </div>
-
       </div>
     </div>
   );

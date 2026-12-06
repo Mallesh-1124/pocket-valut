@@ -11,7 +11,7 @@ import {
   Tag,
   Loader2
 } from 'lucide-react';
-import { VaultItem, ItemType, ItemCategory } from '../types';
+import { VaultItem } from '../types';
 import { vaultService, detectCategory, validateFileToUpload } from '../services/vaultService';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -23,32 +23,41 @@ interface QuickAddModalProps {
 
 type TabType = 'smart' | 'note' | 'file' | 'link';
 
+function normalizeValidUrl(raw: string): string | null {
+  const candidate = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+  try {
+    const parsed = new URL(candidate);
+    if (!['http:', 'https:'].includes(parsed.protocol)) return null;
+    if (!parsed.hostname.includes('.')) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   isOpen,
   onClose,
   onItemAdded
 }) => {
-  const { currentUser, isGuest } = useAuth();
-  const userId = currentUser?.uid || (isGuest ? 'guest-user' : '');
+  const { currentUser } = useAuth();
+  const userId = currentUser?.uid || 'guest-user';
 
   const [activeTab, setActiveTab] = useState<TabType>('smart');
   const [smartInput, setSmartInput] = useState('');
-  
-  // Note/Snippet fields
+
   const [noteTitle, setNoteTitle] = useState('');
   const [noteContent, setNoteContent] = useState('');
-  
-  // Link fields
+
   const [linkUrl, setLinkUrl] = useState('');
   const [linkTitle, setLinkTitle] = useState('');
   const [linkDesc, setLinkDesc] = useState('');
 
-  // File fields
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [fileTitle, setFileTitle] = useState('');
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [isDraggingInModal, setIsDraggingInModal] = useState(false);
 
-  // Tags & status
   const [tagsInput, setTagsInput] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -62,29 +71,45 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
       .split(',')
       .map((t) => t.trim().toLowerCase())
       .filter((t) => t.length > 0 && t.length <= 30)
-      .slice(0, 10);
+      .slice(0, 15);
   };
 
-  // Smart Auto-Detect analyzer
+  const acceptIncomingFile = (file: File) => {
+    const validation = validateFileToUpload(file);
+    if (!validation.valid) {
+      setErrorMsg(validation.error || 'Invalid file');
+      return;
+    }
+    setSelectedFile(file);
+    setFileTitle(file.name);
+    setErrorMsg(null);
+  };
+
+  const clearSelectedFile = () => {
+    setSelectedFile(null);
+    setFileTitle('');
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
   const handleSmartSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     const trimmed = smartInput.trim();
 
     if (!trimmed && !selectedFile) {
-      setErrorMsg('Please enter text, a URL, or drop a file.');
+      setErrorMsg('Please enter text, a URL, or select a file.');
+      return;
+    }
+
+    if (selectedFile) {
+      await handleFileUploadSubmit();
       return;
     }
 
     setIsSubmitting(true);
     try {
-      // 1. If file was dropped/selected
-      if (selectedFile) {
-        await handleFileUploadSubmit();
-        return;
-      }
-
-      // 2. If it's a URL
       const isUrl = /^(http:\/\/|https:\/\/)[a-zA-Z0-9-_.]+(\.[a-zA-Z]{2,})/.test(trimmed);
       if (isUrl) {
         let domain = '';
@@ -115,7 +140,6 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
         return;
       }
 
-      // 3. Otherwise treat as a quick note / snippet
       const lines = trimmed.split('\n');
       const inferredTitle = lines[0].substring(0, 50) || 'Quick Note';
       const body = lines.length > 1 ? lines.slice(1).join('\n').trim() : trimmed;
@@ -146,7 +170,6 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     }
   };
 
-  // Dedicated Note Submit
   const handleNoteSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!noteTitle.trim() && !noteContent.trim()) {
@@ -162,7 +185,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
         ownerUid: userId,
         type: 'note',
         category: 'note',
-        title: noteTitle.trim() || 'Untitled Note',
+        title: noteTitle.trim().substring(0, 200) || 'Untitled Note',
         content: noteContent,
         tags: handleTags(tagsInput),
         isFavorite: false,
@@ -183,12 +206,12 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     }
   };
 
-  // Dedicated Link Submit
   const handleLinkSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const url = linkUrl.trim();
-    if (!url) {
-      setErrorMsg('Please provide a valid URL.');
+    const rawUrl = linkUrl.trim();
+    const normalized = rawUrl ? normalizeValidUrl(rawUrl) : null;
+    if (!normalized) {
+      setErrorMsg('Please provide a valid website URL (e.g. https://example.com).');
       return;
     }
 
@@ -200,8 +223,8 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
         ownerUid: userId,
         type: 'link',
         category: 'link',
-        title: linkTitle.trim() || url,
-        url: url.startsWith('http://') || url.startsWith('https://') ? url : `https://${url}`,
+        title: (linkTitle.trim() || normalized).substring(0, 200),
+        url: normalized,
         content: linkDesc.trim(),
         tags: handleTags(tagsInput),
         isFavorite: false,
@@ -222,7 +245,6 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     }
   };
 
-  // File Upload Submit
   const handleFileUploadSubmit = async () => {
     if (!selectedFile) {
       setErrorMsg('Please select a file to upload.');
@@ -248,12 +270,14 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
         ownerUid: userId,
         type: 'file',
         category: cat,
-        title: fileTitle.trim() || selectedFile.name,
+        title: (fileTitle.trim() || selectedFile.name).substring(0, 200),
         originalFileName: selectedFile.name,
         mimeType: selectedFile.type || 'application/octet-stream',
         sizeBytes: selectedFile.size,
         storagePath: result.storagePath,
         downloadUrl: result.downloadUrl,
+        storageBackend: result.storageBackend,
+        ...(result.blobId ? { blobId: result.blobId } : {}),
         tags: handleTags(tagsInput),
         isFavorite: false,
         isPinned: false,
@@ -276,15 +300,16 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
-      const validation = validateFileToUpload(file);
-      if (!validation.valid) {
-        setErrorMsg(validation.error || 'Invalid file');
-        return;
-      }
-      setSelectedFile(file);
-      setFileTitle(file.name);
-      setErrorMsg(null);
+      acceptIncomingFile(e.target.files[0]);
+    }
+  };
+
+  const handleDropInsideModal = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingInModal(false);
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+      acceptIncomingFile(e.dataTransfer.files[0]);
     }
   };
 
@@ -306,8 +331,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     setLinkUrl('');
     setLinkTitle('');
     setLinkDesc('');
-    setSelectedFile(null);
-    setFileTitle('');
+    clearSelectedFile();
     setTagsInput('');
     setErrorMsg(null);
     setUploadProgress(null);
@@ -315,26 +339,26 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="w-full max-w-xl rounded-2xl border border-slate-800 bg-[#111827] shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-        
-        {/* Header with Tabs */}
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
-          <div className="flex items-center gap-1.5 p-1 bg-slate-900/90 rounded-lg border border-slate-800 text-xs">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
+      <div className="my-auto w-full max-w-xl rounded-2xl border border-slate-800 bg-[#111827] shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        {/* Header with Responsive Tabs */}
+        <div className="flex items-center justify-between gap-2 border-b border-slate-800 px-3.5 sm:px-5 py-3.5">
+          <div className="flex items-center gap-1 p-1 bg-slate-900/90 rounded-lg border border-slate-800 text-xs overflow-x-auto max-w-full">
             <button
               type="button"
               onClick={() => { setActiveTab('smart'); setErrorMsg(null); }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium transition-colors ${
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-md font-medium transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === 'smart' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Smart Detect</span>
+              <span className="hidden sm:inline">Smart Detect</span>
+              <span className="sm:hidden">Smart</span>
             </button>
             <button
               type="button"
               onClick={() => { setActiveTab('note'); setErrorMsg(null); }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium transition-colors ${
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-md font-medium transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === 'note' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -344,7 +368,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
             <button
               type="button"
               onClick={() => { setActiveTab('file'); setErrorMsg(null); }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium transition-colors ${
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-md font-medium transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === 'file' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -354,7 +378,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
             <button
               type="button"
               onClick={() => { setActiveTab('link'); setErrorMsg(null); }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium transition-colors ${
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-md font-medium transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === 'link' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -365,15 +389,15 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
 
           <button
             onClick={handleClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white transition-colors"
+            className="rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-white transition-colors shrink-0"
+            aria-label="Close Quick Add"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Error Alert */}
         {errorMsg && (
-          <div className="mx-5 mt-4 flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-950/40 px-3 py-2 text-xs text-rose-300">
+          <div className="mx-4 sm:mx-5 mt-4 flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-950/40 px-3 py-2 text-xs text-rose-300">
             <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
             <span>{errorMsg}</span>
           </div>
@@ -381,7 +405,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
 
         {/* Tab 1: Smart Auto-Detect Form */}
         {activeTab === 'smart' && (
-          <form onSubmit={handleSmartSubmit} className="p-5 space-y-4">
+          <form onSubmit={handleSmartSubmit} className="p-4 sm:p-5 space-y-4">
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label className="text-xs font-semibold text-slate-300">
@@ -390,7 +414,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 <button
                   type="button"
                   onClick={handlePasteClipboard}
-                  className="flex items-center gap-1 text-[11px] text-indigo-400 hover:text-indigo-300 font-medium"
+                  className="flex items-center gap-1 text-[11px] text-indigo-400 hover:text-indigo-300 font-medium py-1"
                 >
                   <Clipboard className="w-3 h-3" />
                   <span>Paste Clipboard</span>
@@ -400,26 +424,26 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
               <textarea
                 value={smartInput}
                 onChange={(e) => setSmartInput(e.target.value)}
-                placeholder="Paste anything here: a web link, quick note, code snippet, or drag & drop a file..."
-                rows={5}
+                placeholder="Paste anything here: a web link, quick note, code snippet, or attach a file below..."
+                rows={4}
                 className="w-full rounded-xl border border-slate-800 bg-[#0B0F19] p-3 text-xs text-slate-200 placeholder-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-mono"
               />
             </div>
 
-            {/* Optional Attached File in Smart Mode */}
             {selectedFile ? (
               <div className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-900/60 p-3">
                 <div className="flex items-center gap-2.5 truncate">
                   <UploadCloud className="w-4 h-4 text-emerald-400 shrink-0" />
                   <span className="text-xs text-slate-200 truncate">{selectedFile.name}</span>
-                  <span className="text-[10px] font-mono text-slate-500 tabular-nums">
+                  <span className="text-[10px] font-mono text-slate-500 tabular-nums shrink-0">
                     ({(selectedFile.size / 1024).toFixed(0)} KB)
                   </span>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setSelectedFile(null)}
-                  className="text-slate-400 hover:text-rose-400 p-1"
+                  onClick={clearSelectedFile}
+                  className="text-slate-400 hover:text-rose-400 p-1.5"
+                  aria-label="Remove selected file"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -427,7 +451,14 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
             ) : (
               <div
                 onClick={() => fileInputRef.current?.click()}
-                className="cursor-pointer border border-dashed border-slate-800 hover:border-slate-700 rounded-xl p-4 text-center bg-[#0B0F19]/40 hover:bg-[#0B0F19]/80 transition-colors"
+                onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setIsDraggingInModal(true); }}
+                onDragLeave={() => setIsDraggingInModal(false)}
+                onDrop={handleDropInsideModal}
+                className={`cursor-pointer border border-dashed rounded-xl p-4 text-center transition-colors ${
+                  isDraggingInModal
+                    ? 'border-indigo-400 bg-indigo-950/30'
+                    : 'border-slate-800 hover:border-slate-700 bg-[#0B0F19]/40 hover:bg-[#0B0F19]/80'
+                }`}
               >
                 <input
                   ref={fileInputRef}
@@ -436,12 +467,11 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                   className="hidden"
                 />
                 <p className="text-xs text-slate-400">
-                  Or <span className="text-indigo-400 font-medium">browse a file</span> to attach (Max 25 MB)
+                  Drop a file or <span className="text-indigo-400 font-medium">browse device</span> (Max 25 MB)
                 </p>
               </div>
             )}
 
-            {/* Tags */}
             <div>
               <label className="text-[11px] font-medium text-slate-400 flex items-center gap-1 mb-1">
                 <Tag className="w-3 h-3" />
@@ -452,7 +482,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 value={tagsInput}
                 onChange={(e) => setTagsInput(e.target.value)}
                 placeholder="work, snippet, research"
-                className="w-full rounded-lg border border-slate-800 bg-[#0B0F19] px-3 py-1.5 text-xs text-slate-200 placeholder-slate-600 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-lg border border-slate-800 bg-[#0B0F19] px-3 py-2 text-xs text-slate-200 placeholder-slate-600 focus:border-indigo-500 focus:outline-none"
               />
             </div>
 
@@ -475,14 +505,14 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
               <button
                 type="button"
                 onClick={handleClose}
-                className="rounded-lg px-3 py-1.5 text-xs font-medium text-slate-400 hover:bg-slate-800 hover:text-white"
+                className="rounded-lg px-4 py-2 text-xs font-medium text-slate-400 hover:bg-slate-800 hover:text-white min-h-[40px]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50 min-h-[40px]"
               >
                 {isSubmitting ? (
                   <>
@@ -502,7 +532,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
 
         {/* Tab 2: New Note Form */}
         {activeTab === 'note' && (
-          <form onSubmit={handleNoteSubmit} className="p-5 space-y-4">
+          <form onSubmit={handleNoteSubmit} className="p-4 sm:p-5 space-y-4">
             <div>
               <label className="text-xs font-semibold text-slate-300 block mb-1">
                 Note Title
@@ -524,7 +554,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 value={noteContent}
                 onChange={(e) => setNoteContent(e.target.value)}
                 placeholder="Write your note or paste formatted markdown..."
-                rows={7}
+                rows={6}
                 className="w-full rounded-xl border border-slate-800 bg-[#0B0F19] p-3 text-xs text-slate-200 placeholder-slate-500 focus:border-indigo-500 focus:outline-none font-mono"
               />
             </div>
@@ -539,7 +569,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 value={tagsInput}
                 onChange={(e) => setTagsInput(e.target.value)}
                 placeholder="ideas, guide, code"
-                className="w-full rounded-lg border border-slate-800 bg-[#0B0F19] px-3 py-1.5 text-xs text-slate-200 placeholder-slate-600 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-lg border border-slate-800 bg-[#0B0F19] px-3 py-2 text-xs text-slate-200 placeholder-slate-600 focus:border-indigo-500 focus:outline-none"
               />
             </div>
 
@@ -547,14 +577,14 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
               <button
                 type="button"
                 onClick={handleClose}
-                className="rounded-lg px-3 py-1.5 text-xs font-medium text-slate-400 hover:bg-slate-800 hover:text-white"
+                className="rounded-lg px-4 py-2 text-xs font-medium text-slate-400 hover:bg-slate-800 hover:text-white min-h-[40px]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50 min-h-[40px]"
               >
                 {isSubmitting ? 'Saving Note...' : 'Save Note'}
               </button>
@@ -564,14 +594,21 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
 
         {/* Tab 3: Upload File Form */}
         {activeTab === 'file' && (
-          <div className="p-5 space-y-4">
+          <div className="p-4 sm:p-5 space-y-4">
             <div>
               <label className="text-xs font-semibold text-slate-300 block mb-1">
                 Select Document or Image
               </label>
               <div
                 onClick={() => fileInputRef.current?.click()}
-                className="cursor-pointer border-2 border-dashed border-slate-800 hover:border-indigo-500/50 rounded-xl p-6 text-center bg-[#0B0F19]/40 hover:bg-[#0B0F19] transition-all"
+                onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setIsDraggingInModal(true); }}
+                onDragLeave={() => setIsDraggingInModal(false)}
+                onDrop={handleDropInsideModal}
+                className={`cursor-pointer border-2 border-dashed rounded-xl p-6 text-center transition-all ${
+                  isDraggingInModal
+                    ? 'border-indigo-400 bg-indigo-950/30'
+                    : 'border-slate-800 hover:border-indigo-500/50 bg-[#0B0F19]/40 hover:bg-[#0B0F19]'
+                }`}
               >
                 <input
                   ref={fileInputRef}
@@ -580,8 +617,8 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                   className="hidden"
                 />
                 <UploadCloud className="w-8 h-8 text-indigo-400 mx-auto mb-2" />
-                <p className="text-xs font-medium text-slate-300">
-                  {selectedFile ? selectedFile.name : 'Click to select or drag and drop'}
+                <p className="text-xs font-medium text-slate-300 break-all">
+                  {selectedFile ? selectedFile.name : 'Tap to choose file or drag and drop'}
                 </p>
                 <p className="text-[11px] text-slate-500 mt-1">
                   PDF, DOCX, XLSX, TXT, CSV, JPEG, PNG, WebP (Max 25 MiB)
@@ -599,7 +636,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                   value={fileTitle}
                   onChange={(e) => setFileTitle(e.target.value)}
                   placeholder={selectedFile.name}
-                  className="w-full rounded-lg border border-slate-800 bg-[#0B0F19] px-3 py-1.5 text-xs text-slate-200 placeholder-slate-600 focus:border-indigo-500 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-800 bg-[#0B0F19] px-3 py-2 text-xs text-slate-200 placeholder-slate-600 focus:border-indigo-500 focus:outline-none"
                 />
               </div>
             )}
@@ -614,7 +651,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 value={tagsInput}
                 onChange={(e) => setTagsInput(e.target.value)}
                 placeholder="invoices, photos, manuals"
-                className="w-full rounded-lg border border-slate-800 bg-[#0B0F19] px-3 py-1.5 text-xs text-slate-200 placeholder-slate-600 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-lg border border-slate-800 bg-[#0B0F19] px-3 py-2 text-xs text-slate-200 placeholder-slate-600 focus:border-indigo-500 focus:outline-none"
               />
             </div>
 
@@ -637,7 +674,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
               <button
                 type="button"
                 onClick={handleClose}
-                className="rounded-lg px-3 py-1.5 text-xs font-medium text-slate-400 hover:bg-slate-800 hover:text-white"
+                className="rounded-lg px-4 py-2 text-xs font-medium text-slate-400 hover:bg-slate-800 hover:text-white min-h-[40px]"
               >
                 Cancel
               </button>
@@ -645,7 +682,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 type="button"
                 onClick={handleFileUploadSubmit}
                 disabled={isSubmitting || !selectedFile}
-                className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50 min-h-[40px]"
               >
                 {isSubmitting ? 'Uploading...' : 'Upload File'}
               </button>
@@ -655,7 +692,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
 
         {/* Tab 4: Save Link Form */}
         {activeTab === 'link' && (
-          <form onSubmit={handleLinkSubmit} className="p-5 space-y-4">
+          <form onSubmit={handleLinkSubmit} className="p-4 sm:p-5 space-y-4">
             <div>
               <label className="text-xs font-semibold text-slate-300 block mb-1">
                 URL Address
@@ -678,7 +715,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 value={linkTitle}
                 onChange={(e) => setLinkTitle(e.target.value)}
                 placeholder="Product Documentation"
-                className="w-full rounded-lg border border-slate-800 bg-[#0B0F19] px-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-lg border border-slate-800 bg-[#0B0F19] px-3 py-2 text-xs text-slate-200 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
               />
             </div>
 
@@ -705,7 +742,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 value={tagsInput}
                 onChange={(e) => setTagsInput(e.target.value)}
                 placeholder="tools, docs, design"
-                className="w-full rounded-lg border border-slate-800 bg-[#0B0F19] px-3 py-1.5 text-xs text-slate-200 placeholder-slate-600 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-lg border border-slate-800 bg-[#0B0F19] px-3 py-2 text-xs text-slate-200 placeholder-slate-600 focus:border-indigo-500 focus:outline-none"
               />
             </div>
 
@@ -713,21 +750,20 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
               <button
                 type="button"
                 onClick={handleClose}
-                className="rounded-lg px-3 py-1.5 text-xs font-medium text-slate-400 hover:bg-slate-800 hover:text-white"
+                className="rounded-lg px-4 py-2 text-xs font-medium text-slate-400 hover:bg-slate-800 hover:text-white min-h-[40px]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50 min-h-[40px]"
               >
                 {isSubmitting ? 'Saving Link...' : 'Save Link'}
               </button>
             </div>
           </form>
         )}
-
       </div>
     </div>
   );

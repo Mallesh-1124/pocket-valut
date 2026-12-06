@@ -1,5 +1,6 @@
 export type ItemType = 'note' | 'file' | 'link';
 export type ItemCategory = 'note' | 'document' | 'image' | 'link';
+export type StorageBackend = 'storage' | 'firestore' | 'local';
 
 export interface VaultItem {
   id: string;
@@ -14,6 +15,8 @@ export interface VaultItem {
   sizeBytes?: number;
   storagePath?: string;
   downloadUrl?: string;
+  storageBackend?: StorageBackend;
+  blobId?: string;
   tags: string[];
   isFavorite: boolean;
   isPinned: boolean;
@@ -42,6 +45,7 @@ export interface ShareLink {
   permission: 'view' | 'download';
   createdAt: string;
   expiresAt: string | null;
+  expiresAtTs?: unknown;
   revokedAt: string | null;
   accessCount: number;
   itemSnapshot?: Partial<VaultItem>;
@@ -51,11 +55,13 @@ export type ActivityAction =
   | 'upload_file'
   | 'create_note'
   | 'edit_note'
+  | 'edit_item'
   | 'save_link'
   | 'trash_item'
   | 'restore_item'
   | 'delete_permanent'
   | 'create_share'
+  | 'revoke_share'
   | 'favorite_toggle'
   | 'pin_toggle';
 

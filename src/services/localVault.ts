@@ -5,14 +5,31 @@ const STORAGE_KEY_SHARES = 'pocketvault_local_shares';
 const STORAGE_KEY_PROFILE = 'pocketvault_local_profile';
 const STORAGE_KEY_ACTIVITIES = 'pocketvault_local_activities';
 
+type LocalChannel = 'items' | 'shares' | 'activities';
+type Listener = () => void;
+
+const listeners: Record<LocalChannel, Set<Listener>> = {
+  items: new Set(),
+  shares: new Set(),
+  activities: new Set()
+};
+
+function notify(channel: LocalChannel) {
+  listeners[channel].forEach((fn) => {
+    try {
+      fn();
+    } catch {}
+  });
+}
+
 const INITIAL_SAMPLE_ITEMS: VaultItem[] = [
   {
     id: 'vault-item-welcome-note',
     ownerUid: 'guest-user',
     type: 'note',
     category: 'note',
-    title: 'Welcome to PocketVault 🔐',
-    content: `# Welcome to PocketVault\n\nYour personal, zero-friction cloud locker and digital notebook.\n\n### Core Features\n- **Save in Seconds**: Drag & drop any file or press **Ctrl+N**.\n- **Find in Seconds**: Instant fuzzy search with **Ctrl+K** or \`/\`.\n- **Always Isolated**: Each user's documents and notes are strictly private.\n- **Controlled Sharing**: Generate view or download links with optional expiration.\n\n*Edit this note or create your own to get started!*`,
+    title: 'Welcome to PocketVault',
+    content: `# Welcome to PocketVault\n\nYour personal, zero-friction cloud locker and digital notebook.\n\n### Core Features\n- **Save in Seconds**: Drag & drop any file or press **Ctrl+N**.\n- **Find in Seconds**: Instant fuzzy search with **Ctrl+K**.\n- **Always Isolated**: Each user's documents and notes are strictly private.\n- **Controlled Sharing**: Generate view or download links with optional expiration.\n\n*Edit this note or create your own to get started!*`,
     tags: ['guide', 'notes', 'getting-started'],
     isFavorite: true,
     isPinned: true,
@@ -76,7 +93,7 @@ const INITIAL_SAMPLE_ACTIVITIES: ActivityLogEntry[] = [
     id: 'act-sample-1',
     ownerUid: 'guest-user',
     action: 'create_note',
-    itemTitle: 'Welcome to PocketVault 🔐',
+    itemTitle: 'Welcome to PocketVault',
     itemCategory: 'note',
     details: 'Created initial welcome guide and documentation',
     timestamp: new Date(Date.now() - 3600000 * 24).toISOString()
@@ -87,7 +104,7 @@ const INITIAL_SAMPLE_ACTIVITIES: ActivityLogEntry[] = [
     action: 'upload_file',
     itemTitle: 'Product Requirements Specification.pdf',
     itemCategory: 'document',
-    details: 'Uploaded 245 KB PDF document with SHA-256 validation',
+    details: 'Added sample PDF document entry',
     timestamp: new Date(Date.now() - 3600000 * 18).toISOString()
   },
   {
@@ -96,29 +113,41 @@ const INITIAL_SAMPLE_ACTIVITIES: ActivityLogEntry[] = [
     action: 'save_link',
     itemTitle: 'Tailwind CSS Documentation & Design Tokens',
     itemCategory: 'link',
-    details: 'Saved web bookmark with auto-extracted title',
+    details: 'Saved web bookmark with description',
     timestamp: new Date(Date.now() - 3600000 * 2).toISOString()
   }
 ];
 
 export const localVault = {
+  subscribe(channel: LocalChannel, listener: Listener): () => void {
+    listeners[channel].add(listener);
+    return () => {
+      listeners[channel].delete(listener);
+    };
+  },
+
   getItems(ownerUid: string): VaultItem[] {
     try {
-      const data = localStorage.getItem(`${STORAGE_KEY_ITEMS}_${ownerUid}`);
+      const key = `${STORAGE_KEY_ITEMS}_${ownerUid}`;
+      const data = localStorage.getItem(key);
       if (!data) {
-        // Initialize sample items for fresh user/guest
-        this.saveItems(ownerUid, INITIAL_SAMPLE_ITEMS.map(i => ({ ...i, ownerUid })));
-        return INITIAL_SAMPLE_ITEMS.map(i => ({ ...i, ownerUid }));
+        if (ownerUid === 'guest-user') {
+          const seeded = INITIAL_SAMPLE_ITEMS.map((i) => ({ ...i, ownerUid }));
+          localStorage.setItem(key, JSON.stringify(seeded));
+          return seeded;
+        }
+        return [];
       }
       return JSON.parse(data);
     } catch {
-      return INITIAL_SAMPLE_ITEMS;
+      return ownerUid === 'guest-user' ? INITIAL_SAMPLE_ITEMS : [];
     }
   },
 
   saveItems(ownerUid: string, items: VaultItem[]): void {
     try {
       localStorage.setItem(`${STORAGE_KEY_ITEMS}_${ownerUid}`, JSON.stringify(items));
+      notify('items');
     } catch (e) {
       console.warn('Local storage write warning', e);
     }
@@ -133,9 +162,29 @@ export const localVault = {
     }
   },
 
+  getAllLocalShares(): ShareLink[] {
+    const all: ShareLink[] = [];
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith(`${STORAGE_KEY_SHARES}_`)) {
+          const raw = localStorage.getItem(key);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+              all.push(...parsed);
+            }
+          }
+        }
+      }
+    } catch {}
+    return all;
+  },
+
   saveShares(ownerUid: string, shares: ShareLink[]): void {
     try {
       localStorage.setItem(`${STORAGE_KEY_SHARES}_${ownerUid}`, JSON.stringify(shares));
+      notify('shares');
     } catch (e) {
       console.warn('Local storage shares warning', e);
     }
@@ -143,20 +192,26 @@ export const localVault = {
 
   getActivities(ownerUid: string): ActivityLogEntry[] {
     try {
-      const data = localStorage.getItem(`${STORAGE_KEY_ACTIVITIES}_${ownerUid}`);
+      const key = `${STORAGE_KEY_ACTIVITIES}_${ownerUid}`;
+      const data = localStorage.getItem(key);
       if (!data) {
-        this.saveActivities(ownerUid, INITIAL_SAMPLE_ACTIVITIES.map(a => ({ ...a, ownerUid })));
-        return INITIAL_SAMPLE_ACTIVITIES.map(a => ({ ...a, ownerUid }));
+        if (ownerUid === 'guest-user') {
+          const seeded = INITIAL_SAMPLE_ACTIVITIES.map((a) => ({ ...a, ownerUid }));
+          localStorage.setItem(key, JSON.stringify(seeded));
+          return seeded;
+        }
+        return [];
       }
       return JSON.parse(data);
     } catch {
-      return INITIAL_SAMPLE_ACTIVITIES;
+      return ownerUid === 'guest-user' ? INITIAL_SAMPLE_ACTIVITIES : [];
     }
   },
 
   saveActivities(ownerUid: string, activities: ActivityLogEntry[]): void {
     try {
       localStorage.setItem(`${STORAGE_KEY_ACTIVITIES}_${ownerUid}`, JSON.stringify(activities.slice(0, 100)));
+      notify('activities');
     } catch (e) {
       console.warn('Local storage activities write warning', e);
     }
@@ -180,15 +235,15 @@ export const localVault = {
       const data = localStorage.getItem(`${STORAGE_KEY_PROFILE}_${ownerUid}`);
       if (data) return JSON.parse(data);
     } catch {}
-    
+
     return {
       uid: ownerUid,
-      displayName: 'Vault User',
-      email: 'user@pocketvault.app',
+      displayName: ownerUid === 'guest-user' ? 'Guest Locker' : 'Vault User',
+      email: ownerUid === 'guest-user' ? 'Local Offline Mode' : 'user@pocketvault.app',
       storageUsedBytes: 245000,
       itemCount: 4,
       createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
     };
   },
 

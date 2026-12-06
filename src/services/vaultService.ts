@@ -8,8 +8,9 @@ import {
   getDoc,
   query,
   where,
-  orderBy,
-  onSnapshot
+  limit,
+  onSnapshot,
+  Timestamp
 } from 'firebase/firestore';
 import {
   ref,
@@ -19,9 +20,20 @@ import {
 } from 'firebase/storage';
 import { db, storage, handleFirestoreError, OperationType } from './firebase';
 import { localVault } from './localVault';
-import { VaultItem, ShareLink, ItemType, ItemCategory, ActivityLogEntry, ActivityAction } from '../types';
+import { VaultItem, ShareLink, ItemCategory, ActivityLogEntry, ActivityAction, StorageBackend } from '../types';
 
 export const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024; // 25 MiB = 26,214,400 bytes
+export const MAX_FIRESTORE_BLOB_BYTES = 700 * 1024; // 700 KB safe under Firestore's 1 MiB doc limit
+const MAX_FIRESTORE_DATAURL_CHARS = 980000;
+const MAX_LOCAL_DATAURL_BYTES = 2 * 1024 * 1024; // 2 MiB safe localStorage threshold
+
+// In-memory URL cache to keep Firestore blob reads quota-efficient
+const resolvedUrlCache = new Map<string, string>();
+let lastUploadMode: StorageBackend | null = null;
+
+export function getLastUploadMode(): StorageBackend | null {
+  return lastUploadMode;
+}
 
 // Prohibited extensions and MIME types
 const PROHIBITED_EXTENSIONS = [
@@ -41,7 +53,6 @@ const PROHIBITED_MIME_TYPES = [
 ];
 
 export function validateFileToUpload(file: File): { valid: boolean; error?: string } {
-  // 1. Size check
   if (file.size > MAX_FILE_SIZE_BYTES) {
     return {
       valid: false,
@@ -49,7 +60,6 @@ export function validateFileToUpload(file: File): { valid: boolean; error?: stri
     };
   }
 
-  // 2. Extension check
   const parts = file.name.split('.');
   const ext = parts.length > 1 ? parts.pop()?.toLowerCase() || '' : '';
   if (PROHIBITED_EXTENSIONS.includes(ext)) {
@@ -59,7 +69,6 @@ export function validateFileToUpload(file: File): { valid: boolean; error?: stri
     };
   }
 
-  // 3. MIME type check
   if (PROHIBITED_MIME_TYPES.includes(file.type)) {
     return {
       valid: false,
@@ -79,142 +88,215 @@ export function detectCategory(mimeType?: string, fileName?: string): ItemCatego
   const m = (mimeType || '').toLowerCase();
   const f = (fileName || '').toLowerCase();
 
-  if (m.startsWith('image/')) return 'image';
-  if (
-    m.includes('pdf') ||
-    m.includes('document') ||
-    m.includes('text/') ||
-    m.includes('sheet') ||
-    m.includes('presentation') ||
-    f.endsWith('.pdf') ||
-    f.endsWith('.txt') ||
-    f.endsWith('.csv') ||
-    f.endsWith('.docx') ||
-    f.endsWith('.xlsx') ||
-    f.endsWith('.pptx') ||
-    f.endsWith('.md')
-  ) {
-    return 'document';
-  }
+  if (m.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(f)) return 'image';
   return 'document';
 }
 
+function fileToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Could not encode file data.'));
+      }
+    };
+    reader.onerror = () => reject(new Error('Failed to read file bytes from device.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function fileToLocalUrl(file: File): Promise<string> {
+  if (file.size <= MAX_LOCAL_DATAURL_BYTES) {
+    try {
+      return await fileToDataUrl(file);
+    } catch {
+      return URL.createObjectURL(file);
+    }
+  }
+  return URL.createObjectURL(file);
+}
+
+export function triggerFileDownload(url: string, fileName: string): void {
+  if (!url) return;
+  if (url.startsWith('data:')) {
+    try {
+      const [header, base64] = url.split(',');
+      const mimeMatch = header.match(/data:([^;]+)/);
+      const mime = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
+      const binary = atob(base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: mime });
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = fileName || 'download';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+      return;
+    } catch {
+      // Fallback to direct anchor below
+    }
+  }
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName || 'download';
+  a.target = '_blank';
+  a.rel = 'noreferrer';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+
+export interface UploadResult {
+  downloadUrl: string;
+  storagePath: string;
+  storageBackend: StorageBackend;
+  blobId?: string;
+}
+
 export const vaultService = {
-  // Listen to items for a user
+  // Listen to items for a user (bounded for quota efficiency)
   subscribeItems(
     userId: string,
     onUpdate: (items: VaultItem[]) => void,
     onError?: (error: Error) => void
   ): () => void {
-    if (!userId || userId === 'guest-user') {
-      const items = localVault.getItems(userId || 'guest-user');
-      onUpdate(items);
-      return () => {};
+    const uid = userId || 'guest-user';
+    if (uid === 'guest-user') {
+      onUpdate(localVault.getItems(uid));
+      return localVault.subscribe('items', () => {
+        onUpdate(localVault.getItems(uid));
+      });
     }
 
     try {
-      const itemsCol = collection(db, 'users', userId, 'items');
+      const itemsQuery = query(collection(db, 'users', uid, 'items'), limit(200));
       const unsubscribe = onSnapshot(
-        itemsCol,
+        itemsQuery,
         (snapshot) => {
           const list: VaultItem[] = [];
           snapshot.forEach((docSnap) => {
             list.push(docSnap.data() as VaultItem);
           });
-          // Also sync to local cache
-          localVault.saveItems(userId, list);
+          localVault.saveItems(uid, list);
           onUpdate(list);
         },
         (error) => {
           console.warn('Firestore subscription fallback to local cache:', error.message);
-          const cached = localVault.getItems(userId);
-          onUpdate(cached);
+          onUpdate(localVault.getItems(uid));
           if (onError) onError(error);
         }
       );
       return unsubscribe;
     } catch {
-      const cached = localVault.getItems(userId);
-      onUpdate(cached);
+      onUpdate(localVault.getItems(uid));
       return () => {};
     }
   },
 
-  // Save or create an item
-  async saveItem(item: VaultItem, isEdit = false): Promise<VaultItem> {
-    const isGuest = !item.ownerUid || item.ownerUid === 'guest-user';
-    const action: ActivityAction = item.type === 'note' 
-      ? (isEdit ? 'edit_note' : 'create_note')
-      : item.type === 'link' 
-      ? 'save_link' 
-      : 'upload_file';
+  // Save or update an item
+  async saveItem(
+    rawItem: VaultItem,
+    isEdit = false,
+    options?: { skipActivity?: boolean }
+  ): Promise<VaultItem> {
+    const uid = rawItem.ownerUid || 'guest-user';
+    const item: VaultItem = {
+      ...rawItem,
+      ownerUid: uid,
+      title: (rawItem.title || 'Untitled').trim().substring(0, 200) || 'Untitled',
+      tags: Array.isArray(rawItem.tags)
+        ? rawItem.tags
+            .map((t) => String(t).trim().substring(0, 40))
+            .filter(Boolean)
+            .slice(0, 15)
+        : []
+    };
+
+    const isGuest = uid === 'guest-user';
+    const action: ActivityAction =
+      item.type === 'note'
+        ? isEdit
+          ? 'edit_note'
+          : 'create_note'
+        : isEdit
+        ? 'edit_item'
+        : item.type === 'link'
+        ? 'save_link'
+        : 'upload_file';
 
     if (isGuest) {
-      const items = localVault.getItems(item.ownerUid || 'guest-user');
+      const items = localVault.getItems(uid);
       const index = items.findIndex((i) => i.id === item.id);
       if (index >= 0) {
         items[index] = { ...item, updatedAt: new Date().toISOString() };
       } else {
         items.unshift(item);
       }
-      localVault.saveItems(item.ownerUid || 'guest-user', items);
-      await this.logActivity(
-        item.ownerUid || 'guest-user',
-        action,
-        item.title,
-        item.category,
-        isEdit ? 'Updated existing note content' : 'Created new item in locker'
-      );
+      localVault.saveItems(uid, items);
+      if (!options?.skipActivity) {
+        await this.logActivity(
+          uid,
+          action,
+          item.title,
+          item.category,
+          isEdit ? 'Updated item in locker' : 'Saved new item to locker'
+        );
+      }
       return item;
     }
 
-    const path = `users/${item.ownerUid}/items/${item.id}`;
+    const path = `users/${uid}/items/${item.id}`;
     try {
-      const docRef = doc(db, 'users', item.ownerUid, 'items', item.id);
-      await setDoc(docRef, item, { merge: true });
-      await this.logActivity(
-        item.ownerUid,
-        action,
-        item.title,
-        item.category,
-        isEdit ? 'Updated note content' : 'Saved new item'
+      const docRef = doc(db, 'users', uid, 'items', item.id);
+      const cleanPayload = Object.fromEntries(
+        Object.entries(item).filter(([, v]) => v !== undefined)
       );
+      await setDoc(docRef, cleanPayload, { merge: true });
+      if (!options?.skipActivity) {
+        await this.logActivity(
+          uid,
+          action,
+          item.title,
+          item.category,
+          isEdit ? 'Updated item in cloud vault' : 'Saved new item to cloud vault'
+        );
+      }
       return item;
     } catch (err) {
-      // Local fallback in case network was lost
-      const items = localVault.getItems(item.ownerUid);
-      const index = items.findIndex((i) => i.id === item.id);
-      if (index >= 0) {
-        items[index] = item;
-      } else {
-        items.unshift(item);
-      }
-      localVault.saveItems(item.ownerUid, items);
-      await this.logActivity(item.ownerUid, action, item.title, item.category);
       handleFirestoreError(err, OperationType.WRITE, path);
     }
   },
 
   // Move item to Trash (soft delete)
   async trashItem(userId: string, itemId: string, itemTitle = 'Item', itemCategory: ItemCategory = 'note'): Promise<void> {
+    const uid = userId || 'guest-user';
     const trashedAt = new Date().toISOString();
-    await this.logActivity(userId, 'trash_item', itemTitle, itemCategory, 'Moved item to Recently Deleted');
 
-    if (!userId || userId === 'guest-user') {
-      const items = localVault.getItems(userId || 'guest-user');
+    if (uid === 'guest-user') {
+      const items = localVault.getItems(uid);
       const item = items.find((i) => i.id === itemId);
       if (item) {
         item.trashedAt = trashedAt;
         item.updatedAt = trashedAt;
-        localVault.saveItems(userId || 'guest-user', items);
+        localVault.saveItems(uid, items);
       }
+      await this.logActivity(uid, 'trash_item', itemTitle, itemCategory, 'Moved item to Recently Deleted');
       return;
     }
 
-    const path = `users/${userId}/items/${itemId}`;
+    const path = `users/${uid}/items/${itemId}`;
     try {
-      const docRef = doc(db, 'users', userId, 'items', itemId);
+      const docRef = doc(db, 'users', uid, 'items', itemId);
       await updateDoc(docRef, { trashedAt, updatedAt: trashedAt });
+      await this.logActivity(uid, 'trash_item', itemTitle, itemCategory, 'Moved item to Recently Deleted');
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, path);
     }
@@ -222,35 +304,42 @@ export const vaultService = {
 
   // Restore item from Trash
   async restoreItem(userId: string, itemId: string, itemTitle = 'Item', itemCategory: ItemCategory = 'note'): Promise<void> {
+    const uid = userId || 'guest-user';
     const updatedAt = new Date().toISOString();
-    await this.logActivity(userId, 'restore_item', itemTitle, itemCategory, 'Restored item from trash');
 
-    if (!userId || userId === 'guest-user') {
-      const items = localVault.getItems(userId || 'guest-user');
+    if (uid === 'guest-user') {
+      const items = localVault.getItems(uid);
       const item = items.find((i) => i.id === itemId);
       if (item) {
         item.trashedAt = null;
         item.updatedAt = updatedAt;
-        localVault.saveItems(userId || 'guest-user', items);
+        localVault.saveItems(uid, items);
       }
+      await this.logActivity(uid, 'restore_item', itemTitle, itemCategory, 'Restored item from trash');
       return;
     }
 
-    const path = `users/${userId}/items/${itemId}`;
+    const path = `users/${uid}/items/${itemId}`;
     try {
-      const docRef = doc(db, 'users', userId, 'items', itemId);
+      const docRef = doc(db, 'users', uid, 'items', itemId);
       await updateDoc(docRef, { trashedAt: null, updatedAt });
+      await this.logActivity(uid, 'restore_item', itemTitle, itemCategory, 'Restored item from trash');
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, path);
     }
   },
 
-  // Permanently delete an item and its storage object
+  // Permanently delete an item and its storage object / Firestore blob
   async permanentDeleteItem(userId: string, item: VaultItem): Promise<void> {
-    await this.logActivity(userId, 'delete_permanent', item.title, item.category, 'Permanently purged item and binary storage');
+    const uid = userId || 'guest-user';
 
-    // 1. Delete binary file from Storage if exists
-    if (item.storagePath && userId !== 'guest-user') {
+    if (
+      item.storagePath &&
+      uid !== 'guest-user' &&
+      !item.storagePath.startsWith('local/') &&
+      !item.storagePath.startsWith('firestore/') &&
+      item.storageBackend !== 'firestore'
+    ) {
       try {
         const fileRef = ref(storage, item.storagePath);
         await deleteObject(fileRef);
@@ -259,89 +348,251 @@ export const vaultService = {
       }
     }
 
-    // 2. Delete document from Firestore
-    if (!userId || userId === 'guest-user') {
-      const items = localVault.getItems(userId || 'guest-user');
+    if (item.blobId && uid !== 'guest-user') {
+      try {
+        resolvedUrlCache.delete(`${uid}:${item.blobId}`);
+        await deleteDoc(doc(db, 'users', uid, 'fileBlobs', item.blobId));
+      } catch (e) {
+        console.warn('Firestore blob cleanup note:', e);
+      }
+    }
+
+    if (uid === 'guest-user') {
+      const items = localVault.getItems(uid);
       const filtered = items.filter((i) => i.id !== item.id);
-      localVault.saveItems(userId || 'guest-user', filtered);
+      localVault.saveItems(uid, filtered);
+      await this.logActivity(uid, 'delete_permanent', item.title, item.category, 'Permanently purged item');
       return;
     }
 
-    const path = `users/${userId}/items/${item.id}`;
+    const path = `users/${uid}/items/${item.id}`;
     try {
-      const docRef = doc(db, 'users', userId, 'items', item.id);
+      const docRef = doc(db, 'users', uid, 'items', item.id);
       await deleteDoc(docRef);
+      await this.logActivity(uid, 'delete_permanent', item.title, item.category, 'Permanently purged item and attached file');
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, path);
     }
   },
 
-  // Upload file with progress tracking
+  // Persist smaller files (<= 700 KB) inside private Firestore blob subcollection when Cloud Storage is unavailable
+  async saveBlobFallback(
+    uid: string,
+    file: File,
+    onProgress?: (percent: number) => void
+  ): Promise<UploadResult> {
+    if (file.size > MAX_FIRESTORE_BLOB_BYTES) {
+      throw new Error(
+        `Cloud Storage is not active on this Firebase project yet. Files up to 700 KB sync automatically via the free Firestore tier; "${file.name}" is ${(file.size / 1024).toFixed(0)} KB.`
+      );
+    }
+
+    if (onProgress) onProgress(45);
+    const dataUrl = await fileToDataUrl(file);
+    if (dataUrl.length > MAX_FIRESTORE_DATAURL_CHARS) {
+      throw new Error(
+        'Encoded file exceeds the free-tier Firestore 1 MiB document safety limit. Please enable Firebase Cloud Storage or choose a file under 700 KB.'
+      );
+    }
+
+    if (onProgress) onProgress(80);
+    const blobId = `blob_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+    const sanitized = sanitizeFileName(file.name);
+    const blobPath = `users/${uid}/fileBlobs/${blobId}`;
+
+    try {
+      await setDoc(doc(db, 'users', uid, 'fileBlobs', blobId), {
+        id: blobId,
+        ownerUid: uid,
+        fileName: sanitized.substring(0, 255) || 'file',
+        mimeType: (file.type || 'application/octet-stream').substring(0, 128),
+        sizeBytes: file.size,
+        dataUrl,
+        createdAt: new Date().toISOString()
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, blobPath);
+    }
+
+    resolvedUrlCache.set(`${uid}:${blobId}`, dataUrl);
+    lastUploadMode = 'firestore';
+    if (onProgress) onProgress(100);
+
+    return {
+      downloadUrl: '',
+      storagePath: `firestore/${blobId}`,
+      storageBackend: 'firestore',
+      blobId
+    };
+  },
+
+  // Upload file with Cloud Storage primary + automatic Spark free-tier Firestore blob fallback
   async uploadFile(
     userId: string,
     file: File,
     onProgress?: (percent: number) => void
-  ): Promise<{ downloadUrl: string; storagePath: string }> {
+  ): Promise<UploadResult> {
+    const uid = userId || 'guest-user';
     const validation = validateFileToUpload(file);
     if (!validation.valid) {
       throw new Error(validation.error || 'Invalid file');
     }
 
-    // If guest or offline, convert to base64/object URL for instant local demo usage
-    if (!userId || userId === 'guest-user') {
+    if (uid === 'guest-user') {
+      let percent = 0;
       return new Promise((resolve) => {
-        let percent = 0;
-        const interval = setInterval(() => {
-          percent += 25;
-          if (onProgress) onProgress(Math.min(percent, 100));
-          if (percent >= 100) {
+        const interval = setInterval(async () => {
+          percent += 35;
+          if (onProgress) onProgress(Math.min(percent, 95));
+          if (percent >= 95) {
             clearInterval(interval);
-            const objectUrl = URL.createObjectURL(file);
+            const localUrl = await fileToLocalUrl(file);
+            lastUploadMode = 'local';
+            if (onProgress) onProgress(100);
             resolve({
-              downloadUrl: objectUrl,
-              storagePath: `local/guest/${file.name}`
+              downloadUrl: localUrl,
+              storagePath: `local/guest/${sanitizeFileName(file.name)}`,
+              storageBackend: 'local'
             });
           }
-        }, 80);
+        }, 70);
       });
     }
 
+    // Cap Storage retry window so unconfigured/CORS Spark projects fail fast into Firestore fallback
+    try {
+      storage.maxUploadRetryTime = 5000;
+    } catch {}
+
     const itemId = `item_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
     const sanitized = sanitizeFileName(file.name);
-    const storagePath = `users/${userId}/files/${itemId}/${sanitized}`;
+    const storagePath = `users/${uid}/files/${itemId}/${sanitized}`;
     const storageReference = ref(storage, storagePath);
 
-    return new Promise((resolve, reject) => {
-      const uploadTask = uploadBytesResumable(storageReference, file, {
-        contentType: file.type || 'application/octet-stream'
+    try {
+      const storageResult = await new Promise<UploadResult>((resolve, reject) => {
+        let settled = false;
+        let transferredBytes = 0;
+
+        const uploadTask = uploadBytesResumable(storageReference, file, {
+          contentType: file.type || 'application/octet-stream'
+        });
+
+        // If Storage stalls at 0 bytes for > 5.5s (common when bucket isn't provisioned on Spark), fall back cleanly
+        const stallTimer = setTimeout(() => {
+          if (!settled && transferredBytes === 0) {
+            settled = true;
+            try {
+              uploadTask.cancel();
+            } catch {}
+            reject(new Error('storage/not-provisioned-timeout'));
+          }
+        }, 5500);
+
+        uploadTask.on(
+          'state_changed',
+          (snapshot) => {
+            transferredBytes = snapshot.bytesTransferred;
+            const progress = snapshot.totalBytes > 0
+              ? (snapshot.bytesTransferred / snapshot.totalBytes) * 100
+              : 0;
+            if (onProgress) onProgress(Math.round(progress));
+          },
+          (error) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(stallTimer);
+            reject(error);
+          },
+          async () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(stallTimer);
+            try {
+              const downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
+              lastUploadMode = 'storage';
+              resolve({ downloadUrl, storagePath, storageBackend: 'storage' });
+            } catch (err) {
+              reject(err);
+            }
+          }
+        );
       });
 
-      uploadTask.on(
-        'state_changed',
-        (snapshot) => {
-          const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
-          if (onProgress) onProgress(Math.round(progress));
-        },
-        (error) => {
-          console.error('Upload failed:', error);
-          // If storage bucket isn't reachable or fails, fallback to object URL so user isn't blocked
-          const objectUrl = URL.createObjectURL(file);
-          resolve({
-            downloadUrl: objectUrl,
-            storagePath
-          });
-        },
-        async () => {
-          try {
-            const downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
-            resolve({ downloadUrl, storagePath });
-          } catch {
-            const objectUrl = URL.createObjectURL(file);
-            resolve({ downloadUrl: objectUrl, storagePath });
+      return storageResult;
+    } catch (storageError) {
+      console.warn('Cloud Storage unavailable, attempting Firestore fallback:', storageError);
+      return await this.saveBlobFallback(uid, file, onProgress);
+    }
+  },
+
+  // Lazily resolve downloadable/previewable URL for Cloud Storage OR Firestore blob items
+  async resolveFileUrl(item: VaultItem): Promise<string | null> {
+    if (item.downloadUrl && item.downloadUrl.length > 0) {
+      return item.downloadUrl;
+    }
+
+    if (item.blobId && item.ownerUid && item.ownerUid !== 'guest-user') {
+      const cacheKey = `${item.ownerUid}:${item.blobId}`;
+      const cached = resolvedUrlCache.get(cacheKey);
+      if (cached) return cached;
+
+      const blobPath = `users/${item.ownerUid}/fileBlobs/${item.blobId}`;
+      try {
+        const snap = await getDoc(doc(db, 'users', item.ownerUid, 'fileBlobs', item.blobId));
+        if (snap.exists()) {
+          const data = snap.data() as { dataUrl?: string };
+          if (data.dataUrl) {
+            resolvedUrlCache.set(cacheKey, data.dataUrl);
+            return data.dataUrl;
           }
         }
+      } catch (err) {
+        console.warn(`Could not resolve blob at ${blobPath}:`, err);
+      }
+    }
+
+    return null;
+  },
+
+  // Subscribe to owner's share links (bounded for quota efficiency)
+  subscribeShares(
+    userId: string,
+    onUpdate: (shares: ShareLink[]) => void
+  ): () => void {
+    const uid = userId || 'guest-user';
+    if (uid === 'guest-user') {
+      const sortFn = (a: ShareLink, b: ShareLink) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      onUpdate([...localVault.getShares(uid)].sort(sortFn));
+      return localVault.subscribe('shares', () => {
+        onUpdate([...localVault.getShares(uid)].sort(sortFn));
+      });
+    }
+
+    try {
+      const q = query(collection(db, 'shareLinks'), where('ownerUid', '==', uid), limit(200));
+      const unsubscribe = onSnapshot(
+        q,
+        (snapshot) => {
+          const list: ShareLink[] = [];
+          snapshot.forEach((docSnap) => {
+            list.push(docSnap.data() as ShareLink);
+          });
+          list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+          localVault.saveShares(uid, list);
+          onUpdate(list);
+        },
+        (error) => {
+          console.warn('Share links listener fallback to local cache:', error.message);
+          onUpdate(localVault.getShares(uid));
+        }
       );
-    });
+      return unsubscribe;
+    } catch {
+      onUpdate(localVault.getShares(uid));
+      return () => {};
+    }
   },
 
   // Controlled Sharing Operations
@@ -351,43 +602,53 @@ export const vaultService = {
     permission: 'view' | 'download',
     expiresInHours?: number
   ): Promise<ShareLink> {
+    const uid = userId || 'guest-user';
     const shareId = `share_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
     const token = Math.random().toString(36).substring(2) + Math.random().toString(36).substring(2);
-    
+
     let expiresAt: string | null = null;
+    let expiresAtTs: Timestamp | null = null;
     if (expiresInHours && expiresInHours > 0) {
-      expiresAt = new Date(Date.now() + expiresInHours * 3600 * 1000).toISOString();
+      const expDate = new Date(Date.now() + expiresInHours * 3600 * 1000);
+      expiresAt = expDate.toISOString();
+      expiresAtTs = Timestamp.fromDate(expDate);
     }
 
-    const shareRecord: ShareLink = {
-      id: shareId,
-      ownerUid: userId,
-      itemId: item.id,
-      token,
-      permission,
-      createdAt: new Date().toISOString(),
-      expiresAt,
-      revokedAt: null,
-      accessCount: 0,
-      itemSnapshot: {
+    const cleanSnapshot = Object.fromEntries(
+      Object.entries({
         title: item.title,
         type: item.type,
         category: item.category,
         content: item.content,
         url: item.url,
         downloadUrl: item.downloadUrl,
+        storageBackend: item.storageBackend,
+        blobId: item.blobId,
         originalFileName: item.originalFileName,
         mimeType: item.mimeType,
         sizeBytes: item.sizeBytes
-      }
+      }).filter(([, v]) => v !== undefined)
+    );
+
+    const shareRecord: ShareLink = {
+      id: shareId,
+      ownerUid: uid,
+      itemId: item.id,
+      token,
+      permission,
+      createdAt: new Date().toISOString(),
+      expiresAt,
+      expiresAtTs,
+      revokedAt: null,
+      accessCount: 0,
+      itemSnapshot: cleanSnapshot
     };
 
-    await this.logActivity(userId, 'create_share', item.title, item.category, `Generated ${permission} share link`);
-
-    if (!userId || userId === 'guest-user') {
-      const shares = localVault.getShares(userId || 'guest-user');
+    if (uid === 'guest-user') {
+      const shares = localVault.getShares(uid);
       shares.unshift(shareRecord);
-      localVault.saveShares(userId || 'guest-user', shares);
+      localVault.saveShares(uid, shares);
+      await this.logActivity(uid, 'create_share', item.title, item.category, `Generated ${permission} share link`);
       return shareRecord;
     }
 
@@ -395,13 +656,29 @@ export const vaultService = {
     try {
       const docRef = doc(db, 'shareLinks', shareId);
       await setDoc(docRef, shareRecord);
+
+      // Replicate Firestore-fallback attachment bytes into Master-gated share payload doc
+      if (item.storageBackend === 'firestore' && item.blobId) {
+        const dataUrl = await this.resolveFileUrl(item);
+        if (dataUrl && dataUrl.length <= MAX_FIRESTORE_DATAURL_CHARS) {
+          await setDoc(doc(db, 'shareLinks', shareId, 'payload', 'data'), {
+            id: 'data',
+            ownerUid: uid,
+            shareId,
+            fileName: sanitizeFileName(item.originalFileName || item.title).substring(0, 255) || 'file',
+            mimeType: (item.mimeType || 'application/octet-stream').substring(0, 128),
+            sizeBytes: item.sizeBytes || 0,
+            dataUrl,
+            createdAt: new Date().toISOString()
+          });
+          resolvedUrlCache.set(`share:${shareId}`, dataUrl);
+        }
+      }
+
+      await this.logActivity(uid, 'create_share', item.title, item.category, `Generated ${permission} share link`);
       return shareRecord;
-    } catch {
-      // Local fallback
-      const shares = localVault.getShares(userId);
-      shares.unshift(shareRecord);
-      localVault.saveShares(userId, shares);
-      return shareRecord;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, path);
     }
   },
 
@@ -411,7 +688,6 @@ export const vaultService = {
       const snap = await getDoc(docRef);
       if (snap.exists()) {
         const data = snap.data() as ShareLink;
-        // Check revocation & expiration
         if (data.revokedAt) return null;
         if (data.expiresAt && new Date(data.expiresAt).getTime() < Date.now()) return null;
         return data;
@@ -420,9 +696,8 @@ export const vaultService = {
       console.warn('Share lookup firestore error:', e);
     }
 
-    // Check local fallback
-    const allLocal = ['guest-user', 'user'].flatMap(uid => localVault.getShares(uid));
-    const found = allLocal.find(s => s.id === shareId);
+    const allLocal = localVault.getAllLocalShares();
+    const found = allLocal.find((s) => s.id === shareId);
     if (found) {
       if (found.revokedAt) return null;
       if (found.expiresAt && new Date(found.expiresAt).getTime() < Date.now()) return null;
@@ -432,28 +707,95 @@ export const vaultService = {
     return null;
   },
 
-  async revokeShareLink(userId: string, shareId: string): Promise<void> {
+  async resolveShareFileUrl(share: ShareLink): Promise<string | null> {
+    if (share.itemSnapshot?.downloadUrl && share.itemSnapshot.downloadUrl.length > 0) {
+      return share.itemSnapshot.downloadUrl;
+    }
+
+    const cacheKey = `share:${share.id}`;
+    const cached = resolvedUrlCache.get(cacheKey);
+    if (cached) return cached;
+
+    if (share.itemSnapshot?.storageBackend === 'firestore') {
+      try {
+        const payloadSnap = await getDoc(doc(db, 'shareLinks', share.id, 'payload', 'data'));
+        if (payloadSnap.exists()) {
+          const payload = payloadSnap.data() as { dataUrl?: string };
+          if (payload.dataUrl) {
+            resolvedUrlCache.set(cacheKey, payload.dataUrl);
+            return payload.dataUrl;
+          }
+        }
+      } catch (e) {
+        console.warn('Could not load shared attachment payload:', e);
+      }
+
+      // Fallback if the current viewer happens to be the signed-in owner
+      if (share.ownerUid && share.itemSnapshot.blobId) {
+        return this.resolveFileUrl({
+          id: share.itemId,
+          ownerUid: share.ownerUid,
+          type: 'file',
+          category: 'document',
+          title: share.itemSnapshot.title || 'File',
+          blobId: share.itemSnapshot.blobId,
+          storageBackend: 'firestore',
+          tags: [],
+          isFavorite: false,
+          isPinned: false,
+          trashedAt: null,
+          createdAt: share.createdAt,
+          updatedAt: share.createdAt,
+          schemaVersion: 1
+        });
+      }
+    }
+
+    return null;
+  },
+
+  async revokeShareLink(userId: string, shareId: string, itemTitle = 'Shared Item'): Promise<void> {
+    const uid = userId || 'guest-user';
     const revokedAt = new Date().toISOString();
-    if (!userId || userId === 'guest-user') {
-      const shares = localVault.getShares(userId || 'guest-user');
-      const share = shares.find(s => s.id === shareId);
+
+    if (uid === 'guest-user') {
+      const shares = localVault.getShares(uid);
+      const share = shares.find((s) => s.id === shareId);
       if (share) {
         share.revokedAt = revokedAt;
-        localVault.saveShares(userId || 'guest-user', shares);
+        localVault.saveShares(uid, shares);
       }
+      await this.logActivity(uid, 'revoke_share', itemTitle, 'link', 'Revoked active share link');
       return;
     }
 
+    const path = `shareLinks/${shareId}`;
     try {
       const docRef = doc(db, 'shareLinks', shareId);
       await updateDoc(docRef, { revokedAt });
-    } catch {
-      const shares = localVault.getShares(userId);
-      const share = shares.find(s => s.id === shareId);
-      if (share) {
-        share.revokedAt = revokedAt;
-        localVault.saveShares(userId, shares);
-      }
+      await this.logActivity(uid, 'revoke_share', itemTitle, 'link', 'Revoked active share link');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  },
+
+  async deleteShareLinkRecord(userId: string, shareId: string): Promise<void> {
+    const uid = userId || 'guest-user';
+    if (uid === 'guest-user') {
+      const shares = localVault.getShares(uid).filter((s) => s.id !== shareId);
+      localVault.saveShares(uid, shares);
+      return;
+    }
+
+    const path = `shareLinks/${shareId}`;
+    try {
+      try {
+        await deleteDoc(doc(db, 'shareLinks', shareId, 'payload', 'data'));
+      } catch {}
+      await deleteDoc(doc(db, 'shareLinks', shareId));
+      resolvedUrlCache.delete(`share:${shareId}`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, path);
     }
   },
 
@@ -470,13 +812,13 @@ export const vaultService = {
       id: `act_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
       ownerUid: uid,
       action,
-      itemTitle,
+      itemTitle: (itemTitle || 'Item').substring(0, 200),
       itemCategory,
-      details,
+      ...(details ? { details: details.substring(0, 500) } : {}),
       timestamp: new Date().toISOString()
     };
 
-    localVault.addActivity(uid, { action, itemTitle, itemCategory, details });
+    localVault.addActivity(uid, { action, itemTitle: entry.itemTitle, itemCategory, details: entry.details });
 
     if (uid !== 'guest-user') {
       try {
@@ -496,13 +838,14 @@ export const vaultService = {
   ): () => void {
     const uid = userId || 'guest-user';
     if (uid === 'guest-user') {
-      const acts = localVault.getActivities(uid);
-      onUpdate(acts);
-      return () => {};
+      onUpdate(localVault.getActivities(uid));
+      return localVault.subscribe('activities', () => {
+        onUpdate(localVault.getActivities(uid));
+      });
     }
 
     try {
-      const actCol = collection(db, 'users', uid, 'activities');
+      const actCol = query(collection(db, 'users', uid, 'activities'), limit(100));
       const unsubscribe = onSnapshot(
         actCol,
         (snapshot) => {
@@ -516,14 +859,12 @@ export const vaultService = {
         },
         (err) => {
           console.warn('Activities listener fallback to local:', err);
-          const cached = localVault.getActivities(uid);
-          onUpdate(cached);
+          onUpdate(localVault.getActivities(uid));
         }
       );
       return unsubscribe;
     } catch {
-      const cached = localVault.getActivities(uid);
-      onUpdate(cached);
+      onUpdate(localVault.getActivities(uid));
       return () => {};
     }
   },
@@ -533,7 +874,7 @@ export const vaultService = {
     localVault.saveActivities(uid, []);
     if (uid !== 'guest-user') {
       try {
-        const actCol = collection(db, 'users', uid, 'activities');
+        const actCol = query(collection(db, 'users', uid, 'activities'), limit(200));
         const snaps = await getDocs(actCol);
         for (const d of snaps.docs) {
           await deleteDoc(d.ref);

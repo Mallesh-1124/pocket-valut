@@ -15,11 +15,14 @@ import {
   X
 } from 'lucide-react';
 import { NavSection, StorageUsage } from '../types';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface SidebarProps {
   currentSection: NavSection;
   onSelectSection: (section: NavSection) => void;
   storageUsage: StorageUsage;
+  activeSharesCount?: number;
+  trashCount?: number;
   isOpenMobile: boolean;
   onCloseMobile: () => void;
 }
@@ -28,6 +31,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   currentSection,
   onSelectSection,
   storageUsage,
+  activeSharesCount = 0,
+  trashCount = 0,
   isOpenMobile,
   onCloseMobile
 }) => {
@@ -47,18 +52,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'links', label: 'Links', icon: LinkIcon, count: storageUsage.linksCount },
     { id: 'favorites', label: 'Favorites', icon: Star },
     { id: 'pinned', label: 'Pinned', icon: Pin },
-    { id: 'shared', label: 'Shared Links', icon: Share2 },
-    { id: 'trash', label: 'Recently Deleted', icon: Trash2 },
+    { id: 'shared', label: 'Shared Links', icon: Share2, count: activeSharesCount },
+    { id: 'trash', label: 'Recently Deleted', icon: Trash2, count: trashCount },
     { id: 'activity', label: 'Activity Log', icon: History },
-    { id: 'settings', label: 'Settings', icon: Settings },
+    { id: 'settings', label: 'Settings', icon: Settings }
   ];
 
   const percentUsed = Math.min(100, Math.round((storageUsage.usedBytes / storageUsage.maxBytes) * 100));
 
   const content = (
-    <div className="flex h-full flex-col justify-between p-4">
-      <div className="space-y-6">
-        {/* Navigation Categories */}
+    <div className="flex h-full flex-col justify-between p-4 gap-4">
+      <div className="space-y-4">
+        <div className="sm:hidden">
+          <PWAInstallButton />
+        </div>
+
         <div className="space-y-1">
           <p className="px-3 pb-2 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
             Locker Sections
@@ -74,22 +82,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     onSelectSection(item.id as NavSection);
                     onCloseMobile();
                   }}
-                  className={`w-full flex items-center justify-between px-3 py-2 text-xs font-medium rounded-lg transition-colors group ${
+                  className={`w-full flex items-center justify-between px-3 py-2.5 md:py-2 text-xs font-medium rounded-lg transition-colors group min-h-[42px] md:min-h-0 ${
                     isActive
                       ? 'bg-indigo-600/15 text-indigo-400 font-semibold'
                       : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
                   }`}
                 >
                   <div className="flex items-center gap-2.5">
-                    <Icon className={`w-4 h-4 transition-colors ${
-                      isActive ? 'text-indigo-400' : 'text-slate-500 group-hover:text-slate-300'
-                    }`} />
+                    <Icon
+                      className={`w-4 h-4 transition-colors ${
+                        isActive ? 'text-indigo-400' : 'text-slate-500 group-hover:text-slate-300'
+                      }`}
+                    />
                     <span>{item.label}</span>
                   </div>
                   {item.count !== undefined && item.count > 0 && (
-                    <span className={`text-[10px] font-mono tabular-nums px-1.5 py-0.2 rounded-md ${
-                      isActive ? 'bg-indigo-500/20 text-indigo-300' : 'text-slate-500'
-                    }`}>
+                    <span
+                      className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded-md ${
+                        isActive ? 'bg-indigo-500/20 text-indigo-300' : 'text-slate-500'
+                      }`}
+                    >
                       {item.count}
                     </span>
                   )}
@@ -101,7 +113,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Storage Quota Breakdown Card */}
-      <div className="rounded-xl border border-slate-800 bg-[#111827]/60 p-3.5 space-y-2.5">
+      <div className="rounded-xl border border-slate-800 bg-[#111827]/60 p-3.5 space-y-2.5 shrink-0">
         <div className="flex items-center justify-between text-xs">
           <div className="flex items-center gap-1.5 text-slate-300 font-medium">
             <HardDrive className="w-3.5 h-3.5 text-indigo-400" />
@@ -112,7 +124,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </span>
         </div>
 
-        {/* Progress Bar */}
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
           <div
             className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-emerald-400 transition-all duration-300"
@@ -130,24 +141,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
-      {/* Desktop Sidebar (persistent) */}
-      <aside className="hidden md:block w-64 shrink-0 border-r border-slate-800/80 bg-[#0B0F19]/50 h-[calc(100vh-4rem)] sticky top-16">
+      <aside className="hidden md:block w-64 shrink-0 border-r border-slate-800/80 bg-[#0B0F19]/50 h-[calc(100vh-4rem)] sticky top-16 overflow-y-auto">
         {content}
       </aside>
 
-      {/* Mobile Drawer (overlay) */}
       {isOpenMobile && (
         <div className="fixed inset-0 z-50 md:hidden flex">
           <div
             className="fixed inset-0 bg-black/70 backdrop-blur-sm"
             onClick={onCloseMobile}
           />
-          <div className="relative w-72 max-w-[80vw] bg-[#0B0F19] border-r border-slate-800 h-full z-10 shadow-2xl flex flex-col">
+          <div className="relative w-72 max-w-[82vw] bg-[#0B0F19] border-r border-slate-800 h-full z-10 shadow-2xl flex flex-col">
             <div className="p-4 border-b border-slate-800/80 flex items-center justify-between">
               <span className="text-sm font-semibold text-white">Locker Navigation</span>
               <button
                 onClick={onCloseMobile}
-                className="p-1 rounded text-slate-400 hover:text-white"
+                className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+                aria-label="Close navigation menu"
               >
                 <X className="w-4 h-4" />
               </button>

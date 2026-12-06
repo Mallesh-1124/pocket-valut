@@ -5,6 +5,12 @@
       "description": "User profile and storage usage account record",
       "type": "object",
       "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "Firebase Auth UID matching the document ID"
+        },
         "displayName": {
           "type": "string",
           "maxLength": 100,
@@ -30,11 +36,13 @@
         },
         "createdAt": {
           "type": "string",
-          "description": "ISO timestamp or server timestamp of creation"
+          "maxLength": 64,
+          "description": "ISO timestamp of creation"
         },
         "updatedAt": {
           "type": "string",
-          "description": "ISO timestamp or server timestamp of last update"
+          "maxLength": 64,
+          "description": "ISO timestamp of last update"
         }
       },
       "required": ["email", "storageUsedBytes", "itemCount"]
@@ -98,16 +106,27 @@
         "storagePath": {
           "type": "string",
           "maxLength": 500,
-          "description": "Firebase Cloud Storage path"
+          "description": "Firebase Cloud Storage or fallback storage path"
         },
         "downloadUrl": {
           "type": "string",
           "maxLength": 2000,
-          "description": "Storage download URL or object reference"
+          "description": "Storage download URL or fallback reference"
+        },
+        "storageBackend": {
+          "type": "string",
+          "enum": ["storage", "firestore", "local"],
+          "description": "Where the binary attachment bytes are stored"
+        },
+        "blobId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "Reference ID inside /users/{uid}/fileBlobs when using Firestore fallback"
         },
         "tags": {
           "type": "array",
-          "description": "List of user-applied tags"
+          "description": "List of user-applied tags (max 15)"
         },
         "isFavorite": {
           "type": "boolean",
@@ -119,14 +138,17 @@
         },
         "trashedAt": {
           "type": "string",
+          "maxLength": 64,
           "description": "Timestamp when moved to trash, or null if active"
         },
         "createdAt": {
           "type": "string",
+          "maxLength": 64,
           "description": "Creation timestamp"
         },
         "updatedAt": {
           "type": "string",
+          "maxLength": 64,
           "description": "Last update timestamp"
         },
         "schemaVersion": {
@@ -135,6 +157,50 @@
         }
       },
       "required": ["id", "ownerUid", "type", "title", "createdAt", "updatedAt"]
+    },
+    "FileBlob": {
+      "title": "FileBlob",
+      "description": "Private Firestore binary fallback document for files up to 700 KB when Cloud Storage is unavailable on free Spark tier",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "Blob document ID"
+        },
+        "ownerUid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "Firebase UID of blob owner"
+        },
+        "fileName": {
+          "type": "string",
+          "maxLength": 255,
+          "description": "Sanitized original filename"
+        },
+        "mimeType": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "File MIME type"
+        },
+        "sizeBytes": {
+          "type": "number",
+          "description": "Original binary size in bytes (max 716800)"
+        },
+        "dataUrl": {
+          "type": "string",
+          "maxLength": 980000,
+          "description": "Base64 Data URL payload stored safely under the 1 MiB document cap"
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "ISO timestamp of creation"
+        }
+      },
+      "required": ["id", "ownerUid", "fileName", "mimeType", "sizeBytes", "dataUrl", "createdAt"]
     },
     "ActivityLog": {
       "title": "ActivityLog",
@@ -175,10 +241,11 @@
         },
         "timestamp": {
           "type": "string",
+          "maxLength": 64,
           "description": "ISO timestamp of when the action occurred"
         }
       },
-      "required": ["id", "ownerUid", "action", "itemTitle", "timestamp"]
+      "required": ["id", "ownerUid", "action", "itemTitle", "itemCategory", "timestamp"]
     },
     "ShareLink": {
       "title": "ShareLink",
@@ -207,7 +274,7 @@
           "type": "string",
           "pattern": "^[a-zA-Z0-9_\\-]+$",
           "maxLength": 128,
-          "description": "Cryptographically secure access token"
+          "description": "Cryptographically random access token"
         },
         "permission": {
           "type": "string",
@@ -216,22 +283,83 @@
         },
         "createdAt": {
           "type": "string",
+          "maxLength": 64,
           "description": "Creation timestamp"
         },
         "expiresAt": {
           "type": "string",
-          "description": "Expiration timestamp or null"
+          "maxLength": 64,
+          "description": "ISO expiration timestamp or null"
+        },
+        "expiresAtTs": {
+          "type": "string",
+          "description": "Firestore Timestamp used by security rules to enforce server-side expiration"
         },
         "revokedAt": {
           "type": "string",
+          "maxLength": 64,
           "description": "Revocation timestamp or null"
         },
         "accessCount": {
           "type": "number",
           "description": "Number of times the link has been viewed"
+        },
+        "itemSnapshot": {
+          "type": "object",
+          "description": "Compact read-only snapshot of shared item metadata and preview text"
         }
       },
-      "required": ["id", "ownerUid", "itemId", "token", "permission", "createdAt"]
+      "required": ["id", "ownerUid", "itemId", "token", "permission", "createdAt", "accessCount"]
+    },
+    "SharePayload": {
+      "title": "SharePayload",
+      "description": "Optional companion payload storing Firestore-fallback binary bytes for an active share link",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^data$",
+          "maxLength": 16,
+          "description": "Fixed payload document ID ('data')"
+        },
+        "ownerUid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "UID of share owner"
+        },
+        "shareId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "Parent ShareLink ID"
+        },
+        "fileName": {
+          "type": "string",
+          "maxLength": 255,
+          "description": "Original filename"
+        },
+        "mimeType": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "MIME type"
+        },
+        "sizeBytes": {
+          "type": "number",
+          "description": "Binary size in bytes (max 716800)"
+        },
+        "dataUrl": {
+          "type": "string",
+          "maxLength": 980000,
+          "description": "Base64 Data URL payload"
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "ISO creation timestamp"
+        }
+      },
+      "required": ["id", "ownerUid", "shareId", "fileName", "mimeType", "sizeBytes", "dataUrl", "createdAt"]
     }
   },
   "firestore": {
@@ -247,6 +375,12 @@
       },
       "description": "User private digital locker items"
     },
+    "/users/{uid}/fileBlobs/{blobId}": {
+      "schema": {
+        "$ref": "#/entities/FileBlob"
+      },
+      "description": "Private binary fallback documents (<= 700 KB) for Spark/free-tier uploads"
+    },
     "/users/{uid}/activities/{activityId}": {
       "schema": {
         "$ref": "#/entities/ActivityLog"
@@ -258,6 +392,12 @@
         "$ref": "#/entities/ShareLink"
       },
       "description": "Controlled item share links with revocable tokens"
+    },
+    "/shareLinks/{shareId}/payload/{payloadId}": {
+      "schema": {
+        "$ref": "#/entities/SharePayload"
+      },
+      "description": "Companion share attachment bytes gated by parent ShareLink revocation/expiration state"
     }
   }
 }
