@@ -1,0 +1,148 @@
+import React from 'react';
+import {
+  FileText,
+  FileSpreadsheet,
+  Image as ImageIcon,
+  Link as LinkIcon,
+  Star,
+  Pin,
+  Share2,
+  Trash2,
+  Download,
+  ExternalLink
+} from 'lucide-react';
+import { VaultItem } from '../types';
+
+interface ItemListItemProps {
+  item: VaultItem;
+  onPreview: (item: VaultItem) => void;
+  onToggleFavorite: (item: VaultItem) => void;
+  onTogglePin: (item: VaultItem) => void;
+  onShare: (item: VaultItem) => void;
+  onTrash: (item: VaultItem) => void;
+}
+
+export const ItemListItem: React.FC<ItemListItemProps> = ({
+  item,
+  onPreview,
+  onToggleFavorite,
+  onTogglePin,
+  onShare,
+  onTrash
+}) => {
+  const formatBytes = (bytes?: number): string => {
+    if (!bytes) return '—';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  };
+
+  const formatDate = (isoString: string): string => {
+    try {
+      const date = new Date(isoString);
+      return new Intl.DateTimeFormat('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric'
+      }).format(date);
+    } catch {
+      return '';
+    }
+  };
+
+  const renderIcon = () => {
+    switch (item.category) {
+      case 'image':
+        return <ImageIcon className="w-4 h-4 text-emerald-400 shrink-0" />;
+      case 'document':
+        return <FileSpreadsheet className="w-4 h-4 text-blue-400 shrink-0" />;
+      case 'link':
+        return <LinkIcon className="w-4 h-4 text-purple-400 shrink-0" />;
+      case 'note':
+      default:
+        return <FileText className="w-4 h-4 text-amber-400 shrink-0" />;
+    }
+  };
+
+  return (
+    <div
+      onClick={() => onPreview(item)}
+      className="group flex items-center justify-between gap-4 px-4 py-3 rounded-lg border border-slate-800/80 bg-[#111827]/60 hover:bg-[#111827] hover:border-slate-700 transition-colors cursor-pointer"
+    >
+      {/* Title & Icon */}
+      <div className="flex items-center gap-3 min-w-0 flex-1">
+        <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
+          {renderIcon()}
+        </div>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <h4 className="text-xs font-semibold text-slate-100 truncate group-hover:text-indigo-300 transition-colors">
+              {item.title}
+            </h4>
+            {item.isPinned && (
+              <Pin className="w-3 h-3 text-indigo-400 fill-indigo-400/20 shrink-0" />
+            )}
+          </div>
+          {item.type === 'link' && item.url && (
+            <p className="text-[11px] text-slate-500 truncate">{item.url}</p>
+          )}
+          {item.type === 'note' && item.content && (
+            <p className="text-[11px] text-slate-500 truncate">{item.content}</p>
+          )}
+        </div>
+      </div>
+
+      {/* Tags */}
+      <div className="hidden md:flex items-center gap-2 text-xs text-slate-500 truncate max-w-[150px]">
+        {item.tags?.map((t) => (
+          <span key={t} className="text-[11px] text-slate-400 truncate">
+            #{t}
+          </span>
+        ))}
+      </div>
+
+      {/* Size */}
+      <div className="hidden sm:block text-right font-mono text-[11px] text-slate-400 tabular-nums w-16">
+        {formatBytes(item.sizeBytes)}
+      </div>
+
+      {/* Date */}
+      <div className="hidden lg:block text-right font-mono text-[11px] text-slate-500 tabular-nums w-24">
+        {formatDate(item.updatedAt || item.createdAt)}
+      </div>
+
+      {/* Action Buttons */}
+      <div
+        className="flex items-center gap-1 opacity-70 group-hover:opacity-100 transition-opacity"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          onClick={() => onToggleFavorite(item)}
+          className={`p-1 rounded hover:bg-slate-800 transition-colors ${
+            item.isFavorite ? 'text-amber-400' : 'text-slate-500 hover:text-slate-300'
+          }`}
+          title="Favorite"
+        >
+          <Star className={`w-3.5 h-3.5 ${item.isFavorite ? 'fill-amber-400' : ''}`} />
+        </button>
+
+        <button
+          onClick={() => onShare(item)}
+          className="p-1 rounded text-slate-500 hover:text-indigo-400 hover:bg-slate-800 transition-colors"
+          title="Share"
+        >
+          <Share2 className="w-3.5 h-3.5" />
+        </button>
+
+        <button
+          onClick={() => onTrash(item)}
+          className="p-1 rounded text-slate-500 hover:text-rose-400 hover:bg-slate-800 transition-colors"
+          title="Delete"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+};

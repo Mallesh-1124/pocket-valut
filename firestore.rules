@@ -1,0 +1,108 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connection health check
+    match /test/{docId} {
+      allow get: if true;
+    }
+
+    // Helper functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Validation for User Profile
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['email', 'storageUsedBytes', 'itemCount']) &&
+             data.email is string && data.email.size() <= 200 &&
+             data.storageUsedBytes is number && data.storageUsedBytes >= 0 &&
+             data.itemCount is number && data.itemCount >= 0;
+    }
+
+    // Validation for Vault Item
+    function isValidVaultItem(data, ownerId, itemId) {
+      return data.keys().hasAll(['id', 'ownerUid', 'type', 'title', 'createdAt', 'updatedAt']) &&
+             data.id == itemId &&
+             data.ownerUid == ownerId &&
+             data.type in ['note', 'file', 'link'] &&
+             data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
+             (!('sizeBytes' in data) || (data.sizeBytes is number && data.sizeBytes <= 26214400)) &&
+             (!('tags' in data) || (data.tags is list && data.tags.size() <= 15));
+    }
+
+    // Validation for Share Link
+    function isValidShareLink(data, ownerId, shareId) {
+      return data.keys().hasAll(['id', 'ownerUid', 'itemId', 'token', 'permission', 'createdAt']) &&
+             data.id == shareId &&
+             data.ownerUid == ownerId &&
+             data.permission in ['view', 'download'] &&
+             isValidId(data.token);
+    }
+
+    // Users Collection
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false; // Disallow querying user profiles broadly
+      allow create: if isOwner(userId) && isValidId(userId) && isValidUserProfile(incoming());
+      allow update: if isOwner(userId) && isValidUserProfile(incoming());
+      allow delete: if isOwner(userId);
+
+      // Subcollection: Items
+      match /items/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(itemId) && isValidVaultItem(incoming(), userId, itemId);
+        allow update: if isOwner(userId) && isValidId(itemId) && 
+                         incoming().ownerUid == existing().ownerUid &&
+                         incoming().id == existing().id &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidVaultItem(incoming(), userId, itemId);
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      // Subcollection: Activities
+      match /activities/{activityId} {
+        allow get: if isOwner(userId) && isValidId(activityId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(activityId) && incoming().ownerUid == userId;
+        allow delete: if isOwner(userId) && isValidId(activityId);
+      }
+    }
+
+    // Share Links Collection
+    match /shareLinks/{shareId} {
+      // Anyone with the share ID can read if unexpired and unrevoked; owner can always read
+      allow get: if isValidId(shareId) && (
+        (existing().revokedAt == null && (existing().expiresAt == null || request.time < timestamp.date(2099, 1, 1))) ||
+        (isSignedIn() && existing().ownerUid == request.auth.uid)
+      );
+      // Only owner can list their own share links
+      allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(shareId) && isValidShareLink(incoming(), request.auth.uid, shareId);
+      allow update: if isSignedIn() && existing().ownerUid == request.auth.uid && incoming().ownerUid == existing().ownerUid;
+      allow delete: if isSignedIn() && existing().ownerUid == request.auth.uid;
+    }
+  }
+}

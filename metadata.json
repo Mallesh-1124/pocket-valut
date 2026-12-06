@@ -1,0 +1,8 @@
+{
+  "name": "PocketVault",
+  "description": "Secure personal digital locker and notes vault for documents, text snippets, bookmarks, and images.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
