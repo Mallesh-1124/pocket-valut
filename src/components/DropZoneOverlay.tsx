@@ -58,14 +58,14 @@ export const DropZoneOverlay: React.FC<DropZoneOverlayProps> = ({ onFileDrop }) 
   if (!isDraggingOver) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-indigo-950/80 backdrop-blur-md border-4 border-dashed border-indigo-400 p-8 pointer-events-none transition-all">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/85 backdrop-blur-md border-4 border-dashed border-amber-400 p-8 pointer-events-none transition-all">
       <div className="text-center space-y-3">
-        <div className="w-20 h-20 mx-auto rounded-2xl bg-indigo-600/30 border border-indigo-400 flex items-center justify-center text-indigo-300">
+        <div className="w-20 h-20 mx-auto rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-400">
           <UploadCloud className="w-10 h-10 animate-bounce" />
         </div>
-        <h2 className="text-2xl font-bold text-white tracking-tight">Drop File to Save in PocketVault</h2>
-        <p className="text-sm text-indigo-200">
-          Drop any document, image, or text file up to 25 MiB
+        <h2 className="text-2xl font-bold text-white tracking-tight">Drop File to Lock in PocketVault</h2>
+        <p className="text-sm text-slate-300">
+          Drop any document, image, or text file up to 25 MB (counts toward account storage)
         </p>
       </div>
     </div>

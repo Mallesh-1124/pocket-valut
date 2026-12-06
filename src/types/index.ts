@@ -94,8 +94,13 @@ export type NavSection =
 
 export interface StorageUsage {
   usedBytes: number;
-  maxBytes: number; // 1 GiB soft display limit or accurate calculation
+  activeBytes: number;
+  trashedBytes: number;
+  availableBytes: number;
+  maxBytes: number;
+  maxFileSizeBytes: number;
   itemCount: number;
+  trashedCount: number;
   notesCount: number;
   documentsCount: number;
   imagesCount: number;

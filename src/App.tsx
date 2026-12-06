@@ -28,7 +28,15 @@ import {
   StorageUsage,
   ActivityLogEntry
 } from './types';
-import { vaultService, detectCategory } from './services/vaultService';
+import {
+  vaultService,
+  detectCategory,
+  calculateItemBytes,
+  checkStorageQuota,
+  formatStorageBytes,
+  getAccountStorageLimitBytes,
+  MAX_FILE_SIZE_BYTES
+} from './services/vaultService';
 import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
 import { ItemCard } from './components/ItemCard';
@@ -191,33 +199,59 @@ function MainVaultApp() {
 
   const trashCount = useMemo(() => items.filter((i) => i.trashedAt).length, [items]);
 
-  // Compute Storage Usage
+  // Compute Accurate Overall Account Storage Usage (active + trashed until purged)
   const storageUsage: StorageUsage = useMemo(() => {
-    let usedBytes = 0;
+    let activeBytes = 0;
+    let trashedBytes = 0;
     let notes = 0;
     let docs = 0;
     let images = 0;
     let links = 0;
+    let trashedCount = 0;
 
     items.forEach((item) => {
-      if (item.trashedAt) return;
-      if (item.sizeBytes) usedBytes += item.sizeBytes;
+      const itemBytes = calculateItemBytes(item);
+      if (item.trashedAt) {
+        trashedBytes += itemBytes;
+        trashedCount++;
+        return;
+      }
+      activeBytes += itemBytes;
       if (item.category === 'note') notes++;
       else if (item.category === 'document') docs++;
       else if (item.category === 'image') images++;
       else if (item.category === 'link') links++;
     });
 
+    const usedBytes = activeBytes + trashedBytes;
+    const maxBytes = getAccountStorageLimitBytes(userId);
+    const availableBytes = Math.max(0, maxBytes - usedBytes);
+
     return {
       usedBytes,
-      maxBytes: 1024 * 1024 * 1024,
+      activeBytes,
+      trashedBytes,
+      availableBytes,
+      maxBytes,
+      maxFileSizeBytes: MAX_FILE_SIZE_BYTES,
       itemCount: notes + docs + images + links,
+      trashedCount,
       notesCount: notes,
       documentsCount: docs,
       imagesCount: images,
       linksCount: links
     };
-  }, [items]);
+  }, [items, userId]);
+
+  // Keep Firestore user profile storage stats synchronized cleanly when changed
+  const lastSyncedStatsRef = useRef<string>('');
+  useEffect(() => {
+    if (authLoading || userId === 'guest-user') return;
+    const sig = `${userId}:${storageUsage.usedBytes}:${storageUsage.itemCount}`;
+    if (lastSyncedStatsRef.current === sig) return;
+    lastSyncedStatsRef.current = sig;
+    vaultService.syncUserStorageStats(userId, storageUsage.usedBytes, storageUsage.itemCount);
+  }, [userId, authLoading, storageUsage.usedBytes, storageUsage.itemCount]);
 
   // Distinct tags for quick filter bar
   const allTags = useMemo(() => {
@@ -447,6 +481,12 @@ function MainVaultApp() {
 
   // Drag-and-drop global ingestion handler
   const handleGlobalDrop = async (file: File) => {
+    const quotaCheck = checkStorageQuota(storageUsage.usedBytes, file.size, storageUsage.maxBytes);
+    if (!quotaCheck.allowed) {
+      showToast(quotaCheck.error || 'Vault storage quota exceeded', 'error');
+      return;
+    }
+
     try {
       const res = await vaultService.uploadFile(userId, file);
       const cat = detectCategory(file.type, file.name);
@@ -485,7 +525,7 @@ function MainVaultApp() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0B0F19] text-slate-100 flex flex-col">
+    <div className="min-h-screen bg-[#EEF2F7] text-slate-900 flex flex-col">
       <DropZoneOverlay onFileDrop={handleGlobalDrop} />
 
       <Navbar
@@ -523,6 +563,7 @@ function MainVaultApp() {
           trashCount={trashCount}
           isOpenMobile={mobileSidebarOpen}
           onCloseMobile={() => setMobileSidebarOpen(false)}
+          onOpenStorageSettings={() => setSettingsOpen(true)}
         />
 
         <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-5 sm:space-y-6">
@@ -537,12 +578,12 @@ function MainVaultApp() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search items, notes, tags..."
-                className="w-full rounded-xl border border-slate-800 bg-[#111827] pl-9 pr-8 py-2.5 text-xs text-slate-200 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 bg-white pl-9 pr-8 py-2.5 text-xs text-slate-900 placeholder-slate-400 shadow-xs focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
               />
               {searchQuery && (
                 <button
                   onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-white"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
                   aria-label="Clear search"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -551,11 +592,11 @@ function MainVaultApp() {
             </div>
 
             {currentSection !== 'shared' && currentSection !== 'trash' && (
-              <div className="flex items-center p-0.5 rounded-xl border border-slate-800 bg-[#111827] shrink-0">
+              <div className="flex items-center p-0.5 rounded-xl border border-slate-300 bg-white shadow-xs shrink-0">
                 <button
                   onClick={() => setViewMode('grid')}
                   className={`p-2 rounded-lg transition-colors ${
-                    viewMode === 'grid' ? 'bg-indigo-600/20 text-indigo-400' : 'text-slate-400 hover:text-slate-200'
+                    viewMode === 'grid' ? 'bg-[#0F172A] text-white' : 'text-slate-500 hover:text-slate-900'
                   }`}
                   aria-label="Grid View"
                 >
@@ -564,7 +605,7 @@ function MainVaultApp() {
                 <button
                   onClick={() => setViewMode('list')}
                   className={`p-2 rounded-lg transition-colors ${
-                    viewMode === 'list' ? 'bg-indigo-600/20 text-indigo-400' : 'text-slate-400 hover:text-slate-200'
+                    viewMode === 'list' ? 'bg-[#0F172A] text-white' : 'text-slate-500 hover:text-slate-900'
                   }`}
                   aria-label="List View"
                 >
@@ -575,14 +616,14 @@ function MainVaultApp() {
           </div>
 
           {/* Section Banner & Controls */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800/80 pb-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-300/80 pb-4">
             <div>
-              <div className="flex items-center gap-2 text-xs font-mono text-indigo-400 uppercase tracking-wider mb-1">
-                <span>Vault</span>
-                <span>/</span>
-                <span>{currentSection}</span>
+              <div className="flex items-center gap-2 text-xs font-mono text-amber-700 uppercase tracking-wider font-semibold mb-1">
+                <span>Vault Locker</span>
+                <span className="text-slate-400">/</span>
+                <span className="text-blue-700">{currentSection}</span>
               </div>
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
                 {currentSection === 'all' && 'All Locker Items'}
                 {currentSection === 'notes' && 'Text & Markdown Notes'}
                 {currentSection === 'documents' && 'Documents & Sheets'}
@@ -595,46 +636,72 @@ function MainVaultApp() {
               </h1>
             </div>
 
-            {/* Filter and Sorting Toolbar */}
-            {currentSection !== 'shared' && (
-              <div className="flex items-center gap-2 text-xs flex-wrap">
-                {currentSection === 'trash' ? (
-                  <button
-                    onClick={handleEmptyTrash}
-                    disabled={trashCount === 0}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-rose-500/30 bg-rose-950/20 text-rose-300 hover:bg-rose-950/40 disabled:opacity-40 transition-colors font-medium min-h-[38px]"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Empty Trash</span>
-                  </button>
-                ) : (
-                  <>
-                    <div className="flex items-center rounded-lg border border-slate-800 bg-[#111827] px-2.5 py-1.5 text-slate-300 min-h-[36px]">
-                      <ArrowUpDown className="w-3.5 h-3.5 mr-2 text-slate-500" />
-                      <select
-                        value={sortOption}
-                        onChange={(e) => setSortOption(e.target.value as SortOption)}
-                        className="bg-transparent border-none text-xs text-slate-200 focus:outline-none cursor-pointer"
-                        aria-label="Sort items by"
-                      >
-                        <option value="dateModified" className="bg-[#111827]">Last Modified</option>
-                        <option value="dateCreated" className="bg-[#111827]">Date Created</option>
-                        <option value="title" className="bg-[#111827]">Title</option>
-                        <option value="size" className="bg-[#111827]">File Size</option>
-                      </select>
-                    </div>
+            {/* Quota Summary & Filter/Sorting Toolbar */}
+            <div className="flex items-center gap-2.5 text-xs flex-wrap">
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                className="flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-700 hover:border-blue-400 hover:text-slate-900 shadow-xs transition-colors min-h-[36px]"
+                title="View detailed storage quota and backup options"
+              >
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    storageUsage.availableBytes <= storageUsage.maxBytes * 0.1
+                      ? 'bg-rose-500'
+                      : storageUsage.availableBytes <= storageUsage.maxBytes * 0.25
+                      ? 'bg-amber-500'
+                      : 'bg-emerald-500'
+                  }`}
+                />
+                <span className="font-mono tabular-nums font-medium text-slate-900">
+                  {formatStorageBytes(storageUsage.availableBytes)} free
+                </span>
+                <span className="text-slate-400 hidden sm:inline">·</span>
+                <span className="font-mono tabular-nums text-slate-500 hidden sm:inline">
+                  {formatStorageBytes(storageUsage.usedBytes)} / {formatStorageBytes(storageUsage.maxBytes, 0)}
+                </span>
+              </button>
 
+              {currentSection !== 'shared' && (
+                <>
+                  {currentSection === 'trash' ? (
                     <button
-                      onClick={() => setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc')}
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-800 bg-[#111827] text-slate-400 hover:text-white min-h-[36px]"
-                      title={`Sort: ${sortOrder === 'asc' ? 'Ascending' : 'Descending'}`}
+                      onClick={handleEmptyTrash}
+                      disabled={trashCount === 0}
+                      className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 disabled:opacity-40 transition-colors font-semibold min-h-[36px]"
                     >
-                      <span className="font-mono text-xs">{sortOrder.toUpperCase()}</span>
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Empty Trash</span>
                     </button>
-                  </>
-                )}
-              </div>
-            )}
+                  ) : (
+                    <>
+                      <div className="flex items-center rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-slate-700 shadow-xs min-h-[36px]">
+                        <ArrowUpDown className="w-3.5 h-3.5 mr-2 text-slate-400" />
+                        <select
+                          value={sortOption}
+                          onChange={(e) => setSortOption(e.target.value as SortOption)}
+                          className="bg-transparent border-none text-xs font-medium text-slate-800 focus:outline-none cursor-pointer"
+                          aria-label="Sort items by"
+                        >
+                          <option value="dateModified">Last Modified</option>
+                          <option value="dateCreated">Date Created</option>
+                          <option value="title">Title</option>
+                          <option value="size">File Size</option>
+                        </select>
+                      </div>
+
+                      <button
+                        onClick={() => setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc')}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-600 hover:text-slate-900 hover:border-slate-400 shadow-xs min-h-[36px]"
+                        title={`Sort: ${sortOrder === 'asc' ? 'Ascending' : 'Descending'}`}
+                      >
+                        <span className="font-mono text-xs font-semibold">{sortOrder.toUpperCase()}</span>
+                      </button>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
           </div>
 
           {/* Quick Tag Filter Bar */}
@@ -645,8 +712,8 @@ function MainVaultApp() {
                 onClick={() => setActiveTag(null)}
                 className={`px-2.5 py-1.5 rounded-md text-xs transition-colors shrink-0 ${
                   activeTag === null
-                    ? 'bg-indigo-600/20 text-indigo-300 font-semibold border border-indigo-500/30'
-                    : 'text-slate-400 hover:text-slate-200 bg-slate-900 border border-slate-800'
+                    ? 'bg-[#0F172A] text-white font-semibold'
+                    : 'text-slate-600 hover:text-slate-900 bg-white border border-slate-200 hover:border-slate-300'
                 }`}
               >
                 All
@@ -657,8 +724,8 @@ function MainVaultApp() {
                   onClick={() => setActiveTag(activeTag === tag ? null : tag)}
                   className={`px-2.5 py-1.5 rounded-md text-xs transition-colors shrink-0 ${
                     activeTag === tag
-                      ? 'bg-indigo-600/20 text-indigo-300 font-semibold border border-indigo-500/30'
-                      : 'text-slate-400 hover:text-slate-200 bg-slate-900 border border-slate-800'
+                      ? 'bg-[#0F172A] text-white font-semibold'
+                      : 'text-slate-600 hover:text-slate-900 bg-white border border-slate-200 hover:border-slate-300'
                   }`}
                 >
                   #{tag}
@@ -676,18 +743,28 @@ function MainVaultApp() {
               onPreviewShare={(shareId) => setSharedHashId(shareId)}
             />
           ) : filteredItems.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-800/80 bg-[#111827]/30 p-8 sm:p-12 text-center space-y-4 my-6">
-              <div className="w-14 h-14 mx-auto rounded-2xl bg-indigo-600/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400">
-                <Inbox className="w-7 h-7" />
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white/80 p-8 sm:p-12 text-center space-y-4 my-6 shadow-xs">
+              {/* Custom Vault Dial Emblem */}
+              <div className="w-16 h-16 mx-auto rounded-2xl bg-[#0F172A] border border-slate-700 flex items-center justify-center shadow-md">
+                {currentSection === 'trash' ? (
+                  <Inbox className="w-7 h-7 text-amber-400" />
+                ) : (
+                  <svg viewBox="0 0 40 40" className="w-9 h-9" fill="none" aria-hidden="true">
+                    <circle cx="20" cy="20" r="15" stroke="#475569" strokeWidth="1.5" strokeDasharray="3 3" />
+                    <circle cx="20" cy="20" r="9" stroke="#F59E0B" strokeWidth="2" />
+                    <circle cx="20" cy="20" r="3" fill="#F59E0B" />
+                    <path d="M20 7V11M20 29V33M7 20H11M29 20H33" stroke="#94A3B8" strokeWidth="1.8" strokeLinecap="round" />
+                  </svg>
+                )}
               </div>
               <div className="max-w-sm mx-auto space-y-1">
-                <h3 className="text-base font-semibold text-white">No items found</h3>
-                <p className="text-xs text-slate-400 leading-relaxed">
+                <h3 className="text-base font-semibold text-slate-900">No items found</h3>
+                <p className="text-xs text-slate-600 leading-relaxed">
                   {searchQuery
                     ? `No vault items match "${searchQuery}". Try clearing filters.`
                     : currentSection === 'trash'
                     ? 'Recently Deleted is empty.'
-                    : 'Save small documents, markdown notes, code snippets, links, or images in seconds.'}
+                    : 'Store documents, markdown notes, code snippets, bookmarks, or images inside your private locker.'}
                 </p>
               </div>
 
@@ -695,15 +772,15 @@ function MainVaultApp() {
                 <div className="pt-2 flex flex-wrap justify-center gap-3">
                   <button
                     onClick={() => setQuickAddOpen(true)}
-                    className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-indigo-500 transition-colors min-h-[40px]"
+                    className="flex items-center gap-1.5 rounded-lg bg-[#0F172A] px-4 py-2.5 text-xs font-semibold text-white hover:bg-slate-800 transition-colors min-h-[40px] shadow-xs"
                   >
-                    <Plus className="w-3.5 h-3.5" />
+                    <Plus className="w-3.5 h-3.5 text-amber-400" />
                     <span>Quick Add Item</span>
                   </button>
                   {(searchQuery || activeTag) && (
                     <button
                       onClick={() => { setSearchQuery(''); setActiveTag(null); }}
-                      className="rounded-lg border border-slate-800 bg-slate-900 px-3.5 py-2.5 text-xs text-slate-400 hover:text-white min-h-[40px]"
+                      className="rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 min-h-[40px]"
                     >
                       Clear Filters
                     </button>
@@ -712,29 +789,36 @@ function MainVaultApp() {
               )}
             </div>
           ) : currentSection === 'trash' ? (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
+              {storageUsage.trashedBytes > 0 && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 flex items-center justify-between gap-2">
+                  <span>
+                    Items in Recently Deleted use <strong className="font-mono tabular-nums">{formatStorageBytes(storageUsage.trashedBytes)}</strong> of your account limit until purged.
+                  </span>
+                </div>
+              )}
               {filteredItems.map((item) => (
                 <div
                   key={item.id}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-lg border border-slate-800 bg-[#111827]/70"
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-xl border border-slate-200 bg-white shadow-xs"
                 >
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-white truncate">{item.title}</p>
-                    <p className="text-[11px] font-mono text-slate-500 mt-0.5">
-                      Deleted on {new Date(item.trashedAt!).toLocaleDateString()}
+                    <p className="text-xs font-semibold text-slate-900 truncate">{item.title}</p>
+                    <p className="text-[11px] font-mono text-slate-500 mt-0.5 tabular-nums">
+                      Deleted on {new Date(item.trashedAt!).toLocaleDateString()} · {formatStorageBytes(calculateItemBytes(item))}
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       onClick={() => handleRestoreItem(item)}
-                      className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-indigo-600/20 text-indigo-300 hover:bg-indigo-600/30 text-xs font-medium min-h-[38px]"
+                      className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-medium min-h-[38px]"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
                       <span>Restore</span>
                     </button>
                     <button
                       onClick={() => handlePermanentDelete(item)}
-                      className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-rose-500/30 text-rose-400 hover:bg-rose-950/40 text-xs font-medium min-h-[38px]"
+                      className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-medium min-h-[38px]"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>Purge</span>
@@ -784,16 +868,16 @@ function MainVaultApp() {
       {toast && (
         <div
           role="status"
-          className={`fixed bottom-4 right-4 z-[70] flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-medium shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-150 max-w-[90vw] ${
+          className={`fixed bottom-4 right-4 z-[70] flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-medium shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-150 max-w-[90vw] ${
             toast.type === 'error'
-              ? 'border-rose-500/40 bg-rose-950/90 text-rose-200'
-              : 'border-emerald-500/40 bg-emerald-950/90 text-emerald-200'
+              ? 'border-rose-300 bg-rose-950 text-rose-100'
+              : 'border-slate-700 bg-[#0F172A] text-white'
           }`}
         >
           {toast.type === 'error' ? (
             <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
           ) : (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" />
           )}
           <span className="truncate">{toast.message}</span>
         </div>
@@ -804,6 +888,7 @@ function MainVaultApp() {
         isOpen={quickAddOpen}
         onClose={() => setQuickAddOpen(false)}
         onItemAdded={handleItemAdded}
+        storageUsage={storageUsage}
       />
 
       <ItemPreviewModal
@@ -825,6 +910,7 @@ function MainVaultApp() {
         }}
         onSaveSuccess={handleItemAdded}
         onTrash={handleTrashItem}
+        storageUsage={storageUsage}
       />
 
       <ItemEditModal

@@ -98,31 +98,31 @@ export const ItemCard: React.FC<ItemCardProps> = ({
   const renderIcon = () => {
     switch (item.category) {
       case 'image':
-        return <ImageIcon className="w-4 h-4 text-emerald-400" />;
+        return <ImageIcon className="w-4 h-4 text-emerald-600" />;
       case 'document':
-        return <FileSpreadsheet className="w-4 h-4 text-blue-400" />;
+        return <FileSpreadsheet className="w-4 h-4 text-blue-600" />;
       case 'link':
-        return <LinkIcon className="w-4 h-4 text-purple-400" />;
+        return <LinkIcon className="w-4 h-4 text-violet-600" />;
       case 'note':
       default:
-        return <FileText className="w-4 h-4 text-amber-400" />;
+        return <FileText className="w-4 h-4 text-amber-600" />;
     }
   };
 
   return (
     <div
       onClick={() => onPreview(item)}
-      className="group relative flex flex-col justify-between rounded-xl border border-slate-800/80 bg-[#111827]/70 hover:bg-[#111827] hover:border-slate-700 p-4 transition-all duration-150 cursor-pointer shadow-sm hover:shadow-md"
+      className="group relative flex flex-col justify-between rounded-xl border border-slate-200 bg-white hover:border-blue-400 p-4 transition-all duration-150 cursor-pointer shadow-xs hover:shadow-md"
     >
       <div>
         <div className="flex items-center justify-between gap-2 pb-2">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 shrink-0">
+            <div className="p-1.5 rounded-lg bg-slate-50 border border-slate-200 shrink-0">
               {renderIcon()}
             </div>
             {item.isPinned && (
-              <span className="text-[11px] font-medium text-indigo-400 flex items-center gap-1 shrink-0">
-                <Pin className="w-3 h-3 fill-indigo-400/20" />
+              <span className="text-[11px] font-medium text-blue-700 flex items-center gap-1 shrink-0">
+                <Pin className="w-3 h-3 fill-blue-600/20" />
                 Pinned
               </span>
             )}
@@ -134,8 +134,8 @@ export const ItemCard: React.FC<ItemCardProps> = ({
           >
             <button
               onClick={() => onToggleFavorite(item)}
-              className={`p-1.5 rounded-md hover:bg-slate-800 transition-colors ${
-                item.isFavorite ? 'text-amber-400' : 'text-slate-500 hover:text-slate-300'
+              className={`p-1.5 rounded-md hover:bg-slate-100 transition-colors ${
+                item.isFavorite ? 'text-amber-500' : 'text-slate-400 hover:text-slate-700'
               }`}
               title={item.isFavorite ? 'Favorited' : 'Add to Favorites'}
               aria-label={item.isFavorite ? 'Remove favorite' : 'Add to favorites'}
@@ -145,19 +145,19 @@ export const ItemCard: React.FC<ItemCardProps> = ({
 
             <button
               onClick={() => onTogglePin(item)}
-              className={`p-1.5 rounded-md hover:bg-slate-800 transition-colors ${
-                item.isPinned ? 'text-indigo-400' : 'text-slate-500 hover:text-slate-300'
+              className={`p-1.5 rounded-md hover:bg-slate-100 transition-colors ${
+                item.isPinned ? 'text-blue-600' : 'text-slate-400 hover:text-slate-700'
               }`}
               title={item.isPinned ? 'Unpin' : 'Pin to Top'}
               aria-label={item.isPinned ? 'Unpin item' : 'Pin item'}
             >
-              <Pin className={`w-3.5 h-3.5 ${item.isPinned ? 'fill-indigo-400' : ''}`} />
+              <Pin className={`w-3.5 h-3.5 ${item.isPinned ? 'fill-blue-600' : ''}`} />
             </button>
 
             <div className="relative" ref={menuRef}>
               <button
                 onClick={() => setMenuOpen(!menuOpen)}
-                className="p-1.5 rounded-md text-slate-500 hover:text-slate-200 hover:bg-slate-800 transition-colors"
+                className="p-1.5 rounded-md text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition-colors"
                 aria-label="Item options"
                 aria-expanded={menuOpen}
               >
@@ -166,26 +166,26 @@ export const ItemCard: React.FC<ItemCardProps> = ({
 
               {menuOpen && (
                 <div
-                  className="absolute right-0 mt-1 w-44 rounded-xl border border-slate-800 bg-[#161F30] p-1 shadow-2xl z-20 animate-in fade-in zoom-in-95 duration-100"
+                  className="absolute right-0 mt-1 w-44 rounded-xl border border-slate-200 bg-white p-1 shadow-xl z-20 animate-in fade-in zoom-in-95 duration-100"
                   onClick={() => setMenuOpen(false)}
                 >
                   <button
                     onClick={() => onEdit(item)}
-                    className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg text-left"
+                    className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-lg text-left"
                   >
-                    <Edit3 className="w-3.5 h-3.5 text-slate-400" />
+                    <Edit3 className="w-3.5 h-3.5 text-slate-500" />
                     <span>{item.type === 'note' ? 'Edit Note' : 'Edit Details'}</span>
                   </button>
                   <button
                     onClick={() => onShare(item)}
-                    className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg text-left"
+                    className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-lg text-left"
                   >
-                    <Share2 className="w-3.5 h-3.5 text-indigo-400" />
+                    <Share2 className="w-3.5 h-3.5 text-blue-600" />
                     <span>Share Link</span>
                   </button>
                   <button
                     onClick={() => onTrash(item)}
-                    className="w-full flex items-center gap-2 px-3 py-2 text-xs text-rose-400 hover:bg-rose-950/40 rounded-lg text-left"
+                    className="w-full flex items-center gap-2 px-3 py-2 text-xs text-rose-600 hover:bg-rose-50 rounded-lg text-left"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>Delete</span>
@@ -196,25 +196,25 @@ export const ItemCard: React.FC<ItemCardProps> = ({
           </div>
         </div>
 
-        <h3 className="text-sm font-semibold text-slate-100 leading-snug line-clamp-2 mt-1 group-hover:text-indigo-300 transition-colors">
+        <h3 className="text-sm font-semibold text-slate-900 leading-snug line-clamp-2 mt-1 group-hover:text-blue-700 transition-colors">
           {item.title}
         </h3>
 
         {item.type === 'note' && item.content && (
-          <p className="mt-2 text-slate-400 line-clamp-3 leading-relaxed font-mono text-[11px] bg-slate-900/40 p-2 rounded-lg border border-slate-800/60">
+          <p className="mt-2 text-slate-600 line-clamp-3 leading-relaxed font-mono text-[11px] bg-[#F8FAFC] p-2.5 rounded-lg border border-slate-200/80">
             {item.content}
           </p>
         )}
 
         {item.type === 'link' && item.url && (
-          <div className="mt-2 flex items-center gap-1.5 text-xs text-indigo-400 truncate">
+          <div className="mt-2 flex items-center gap-1.5 text-xs text-blue-700 truncate">
             <ExternalLink className="w-3 h-3 shrink-0" />
             <span className="truncate underline underline-offset-2">{item.url}</span>
           </div>
         )}
 
         {item.category === 'image' && resolvedThumbUrl && (
-          <div className="mt-2.5 h-28 w-full rounded-lg overflow-hidden bg-slate-950/80 border border-slate-800 flex items-center justify-center">
+          <div className="mt-2.5 h-28 w-full rounded-lg overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center">
             <img
               src={resolvedThumbUrl}
               alt={item.title}
@@ -228,7 +228,7 @@ export const ItemCard: React.FC<ItemCardProps> = ({
         )}
       </div>
 
-      <div className="mt-4 pt-3 border-t border-slate-800/60 flex items-center justify-between text-[11px] text-slate-500 font-mono">
+      <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 font-mono">
         <div className="flex items-center gap-1.5 truncate">
           <span>{formatDate(item.createdAt)}</span>
           {item.sizeBytes && item.sizeBytes > 0 && (
@@ -241,9 +241,9 @@ export const ItemCard: React.FC<ItemCardProps> = ({
 
         {item.tags && item.tags.length > 0 && (
           <div className="flex items-center gap-1 truncate max-w-[50%]">
-            <span className="text-slate-400 truncate">#{item.tags[0]}</span>
+            <span className="text-slate-600 truncate">#{item.tags[0]}</span>
             {item.tags.length > 1 && (
-              <span className="text-slate-600">+{item.tags.length - 1}</span>
+              <span className="text-slate-400">+{item.tags.length - 1}</span>
             )}
           </div>
         )}

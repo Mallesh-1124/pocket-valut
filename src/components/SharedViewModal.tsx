@@ -90,57 +90,59 @@ export const SharedViewModal: React.FC<SharedViewModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 overflow-y-auto">
-      <div className="my-auto w-full max-w-2xl rounded-2xl border border-slate-800 bg-[#111827] shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 sm:px-6 py-4 bg-[#0B0F19]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-md p-4 overflow-y-auto">
+      <div className="my-auto w-full max-w-2xl rounded-2xl border border-slate-300 bg-white shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        <div className="flex items-center justify-between border-b border-slate-800 px-5 sm:px-6 py-4 bg-[#0F172A]">
           <div className="flex items-center gap-2">
-            <Shield className="w-5 h-5 text-indigo-400 shrink-0" />
+            <div className="p-1.5 rounded-lg bg-amber-500/15 border border-amber-400/30 text-amber-400 shrink-0">
+              <Shield className="w-4 h-4" />
+            </div>
             <span className="text-sm font-bold text-white tracking-tight">
               PocketVault Secure Share
             </span>
           </div>
           <button
             onClick={onClose}
-            className="rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-white transition-colors"
             aria-label="Close shared view"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-5 sm:p-6">
+        <div className="p-5 sm:p-6 bg-white">
           {loading && (
             <div className="py-12 text-center space-y-3">
-              <Loader2 className="w-8 h-8 text-indigo-500 animate-spin mx-auto" />
-              <p className="text-xs text-slate-400 font-mono">Verifying authorization token...</p>
+              <Loader2 className="w-8 h-8 text-blue-600 animate-spin mx-auto" />
+              <p className="text-xs text-slate-500 font-mono">Verifying authorization token...</p>
             </div>
           )}
 
           {!loading && errorMsg && (
             <div className="py-8 text-center space-y-3">
-              <div className="w-12 h-12 rounded-full bg-rose-950/40 border border-rose-500/30 flex items-center justify-center text-rose-400 mx-auto">
+              <div className="w-12 h-12 rounded-full bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600 mx-auto">
                 <AlertTriangle className="w-6 h-6" />
               </div>
-              <h3 className="text-base font-semibold text-white">Access Denied</h3>
-              <p className="text-xs text-slate-400 max-w-sm mx-auto">{errorMsg}</p>
+              <h3 className="text-base font-semibold text-slate-900">Access Denied</h3>
+              <p className="text-xs text-slate-500 max-w-sm mx-auto">{errorMsg}</p>
             </div>
           )}
 
           {!loading && shareData && item && (
             <div className="space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800/80">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200">
                 <div className="min-w-0">
-                  <span className="text-[10px] font-mono uppercase text-indigo-400 block mb-0.5">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-blue-600 font-semibold block mb-0.5">
                     {shareData.permission === 'download' ? 'Download Permitted' : 'View Only Access'}
                   </span>
-                  <h2 className="text-base font-bold text-white break-words">{item.title}</h2>
+                  <h2 className="text-base font-bold text-slate-900 break-words">{item.title}</h2>
                 </div>
 
                 {shareData.permission === 'download' && resolvedFileUrl && (
                   <button
                     type="button"
                     onClick={handleDownload}
-                    className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-500 transition-colors min-h-[38px]"
+                    className="flex items-center gap-1.5 rounded-lg bg-[#0F172A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition-colors min-h-[38px]"
                   >
                     <Download className="w-4 h-4" />
                     <span>Download</span>
@@ -153,20 +155,20 @@ export const SharedViewModal: React.FC<SharedViewModalProps> = ({
                   <div className="flex justify-end">
                     <button
                       onClick={handleCopy}
-                      className="flex items-center gap-1 text-xs text-indigo-400 hover:text-indigo-300 font-medium py-1"
+                      className="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 font-medium py-1"
                     >
-                      {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                      {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                       <span>{copied ? 'Copied' : 'Copy Text'}</span>
                     </button>
                   </div>
-                  <pre className="whitespace-pre-wrap font-mono text-xs text-slate-200 bg-[#0B0F19] p-4 rounded-xl border border-slate-800 leading-relaxed max-h-80 overflow-y-auto">
+                  <pre className="whitespace-pre-wrap font-mono text-xs text-slate-800 bg-[#F8FAFC] p-4 rounded-xl border border-slate-200 leading-relaxed max-h-80 overflow-y-auto">
                     {item.content}
                   </pre>
                 </div>
               )}
 
               {item.category === 'image' && resolvedFileUrl && (
-                <div className="rounded-xl overflow-hidden bg-black/50 border border-slate-800 p-2 flex justify-center">
+                <div className="rounded-xl overflow-hidden bg-slate-100 border border-slate-200 p-2 flex justify-center">
                   <img
                     src={resolvedFileUrl}
                     alt={item.title}
@@ -177,14 +179,14 @@ export const SharedViewModal: React.FC<SharedViewModalProps> = ({
               )}
 
               {item.type === 'link' && item.url && (
-                <div className="p-4 rounded-xl border border-slate-800 bg-[#0B0F19] text-center space-y-3">
-                  <p className="text-xs font-mono text-indigo-300 break-all">{item.url}</p>
+                <div className="p-4 rounded-xl border border-slate-200 bg-[#F8FAFC] text-center space-y-3">
+                  <p className="text-xs font-mono text-blue-700 break-all">{item.url}</p>
                   {isSafeHttpUrl(item.url) && (
                     <a
                       href={item.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 min-h-[40px]"
+                      className="inline-flex items-center gap-2 rounded-lg bg-[#0F172A] px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 min-h-[40px]"
                     >
                       <span>Visit Target Web Link</span>
                       <ExternalLink className="w-3.5 h-3.5" />
@@ -194,14 +196,14 @@ export const SharedViewModal: React.FC<SharedViewModalProps> = ({
               )}
 
               {item.type === 'file' && item.category !== 'image' && (
-                <div className="p-4 rounded-xl border border-slate-800 bg-[#0B0F19] text-center space-y-2">
-                  <FileText className="w-8 h-8 text-blue-400 mx-auto" />
-                  <p className="text-xs font-mono text-slate-300 break-all">{item.originalFileName || item.title}</p>
+                <div className="p-4 rounded-xl border border-slate-200 bg-[#F8FAFC] text-center space-y-2">
+                  <FileText className="w-8 h-8 text-blue-600 mx-auto" />
+                  <p className="text-xs font-mono text-slate-700 break-all">{item.originalFileName || item.title}</p>
                   {shareData.permission === 'download' && resolvedFileUrl ? (
                     <button
                       type="button"
                       onClick={handleDownload}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 min-h-[40px]"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F172A] px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 min-h-[40px]"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>Download File</span>
@@ -219,10 +221,10 @@ export const SharedViewModal: React.FC<SharedViewModalProps> = ({
           )}
         </div>
 
-        <div className="flex justify-end border-t border-slate-800 px-5 sm:px-6 py-3 bg-[#0B0F19]">
+        <div className="flex justify-end border-t border-slate-200 px-5 sm:px-6 py-3 bg-[#F1F5F9]">
           <button
             onClick={onClose}
-            className="rounded-lg bg-slate-800 px-4 py-2 text-xs text-slate-200 hover:bg-slate-700 min-h-[38px]"
+            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 min-h-[38px]"
           >
             Close
           </button>

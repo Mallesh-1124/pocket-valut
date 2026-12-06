@@ -12,8 +12,8 @@ import {
   Tag,
   Trash2
 } from 'lucide-react';
-import { VaultItem } from '../types';
-import { vaultService } from '../services/vaultService';
+import { VaultItem, StorageUsage } from '../types';
+import { vaultService, calculateItemBytes, checkStorageQuota } from '../services/vaultService';
 import { useAuth } from '../contexts/AuthContext';
 
 interface NoteEditorModalProps {
@@ -22,6 +22,7 @@ interface NoteEditorModalProps {
   onClose: () => void;
   onSaveSuccess: (item: VaultItem) => void;
   onTrash: (item: VaultItem) => void;
+  storageUsage?: StorageUsage;
 }
 
 export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
@@ -29,7 +30,8 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   isOpen,
   onClose,
   onSaveSuccess,
-  onTrash
+  onTrash,
+  storageUsage
 }) => {
   const { currentUser } = useAuth();
   const userId = currentUser?.uid || 'guest-user';
@@ -41,6 +43,7 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   const [isPinned, setIsPinned] = useState(false);
 
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [quotaError, setQuotaError] = useState<string | null>(null);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -55,6 +58,7 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
       debounceTimerRef.current = null;
     }
     setConfirmDiscardOpen(false);
+    setQuotaError(null);
     if (item) {
       setTitle(item.title);
       setContent(item.content || '');
@@ -124,6 +128,18 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
       schemaVersion: 1
     };
 
+    if (storageUsage) {
+      const prevBytes = existing ? calculateItemBytes(existing) : 0;
+      const deltaBytes = Math.max(0, calculateItemBytes(updatedItem) - prevBytes);
+      const quota = checkStorageQuota(storageUsage.usedBytes, deltaBytes, storageUsage.maxBytes);
+      if (!quota.allowed) {
+        setQuotaError(quota.error || 'Account storage limit reached');
+        setSaveStatus('error');
+        return;
+      }
+    }
+
+    setQuotaError(null);
     const saved = await vaultService.saveItem(updatedItem, Boolean(existing));
     if (seq === saveSeqRef.current) {
       latestItemRef.current = saved;
@@ -219,14 +235,14 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
   const charCount = content.length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-2 sm:p-4 overflow-y-auto">
-      <div className="my-auto w-full max-w-4xl h-[92dvh] sm:h-[85vh] rounded-2xl border border-slate-800 bg-[#111827] shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
-        {/* Top bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 sm:px-6 py-3 bg-[#0B0F19]/80">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-2 sm:p-4 overflow-y-auto">
+      <div className="my-auto w-full max-w-4xl h-[92dvh] sm:h-[85vh] rounded-2xl border border-slate-300 bg-white text-slate-900 shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
+        {/* Armored Top Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 sm:px-6 py-3 bg-[#0F172A]">
           <div className="flex items-center gap-2 sm:gap-3">
             <div className="flex items-center gap-1.5 text-xs font-mono">
               {saveStatus === 'saving' && (
-                <span className="flex items-center gap-1.5 text-indigo-400">
+                <span className="flex items-center gap-1.5 text-amber-300">
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   <span>Saving...</span>
                 </span>
@@ -245,14 +261,14 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
                 </span>
               )}
               {saveStatus === 'idle' && (
-                <span className="text-slate-500">Drafting</span>
+                <span className="text-slate-400">Drafting</span>
               )}
             </div>
 
             <button
               onClick={handleToggleFavorite}
-              className={`p-2 rounded-lg border border-slate-800 transition-colors ${
-                isFavorite ? 'text-amber-400 bg-amber-950/20' : 'text-slate-500 hover:text-white'
+              className={`p-2 rounded-lg border border-slate-700 transition-colors ${
+                isFavorite ? 'text-amber-400 bg-amber-500/15' : 'text-slate-300 hover:text-white'
               }`}
               title="Favorite"
               aria-label="Toggle favorite"
@@ -262,20 +278,20 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
 
             <button
               onClick={handleTogglePin}
-              className={`p-2 rounded-lg border border-slate-800 transition-colors ${
-                isPinned ? 'text-indigo-400 bg-indigo-950/20' : 'text-slate-500 hover:text-white'
+              className={`p-2 rounded-lg border border-slate-700 transition-colors ${
+                isPinned ? 'text-blue-400 bg-blue-500/15' : 'text-slate-300 hover:text-white'
               }`}
               title="Pin"
               aria-label="Toggle pin"
             >
-              <Pin className={`w-3.5 h-3.5 ${isPinned ? 'fill-indigo-400' : ''}`} />
+              <Pin className={`w-3.5 h-3.5 ${isPinned ? 'fill-blue-400' : ''}`} />
             </button>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               onClick={handleCopyClipboard}
-              className="flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-2 text-xs text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
+              className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-slate-200 hover:text-white hover:bg-slate-800 transition-colors"
             >
               {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
               <span className="hidden sm:inline">{copied ? 'Copied' : 'Copy'}</span>
@@ -283,7 +299,7 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
 
             <button
               onClick={handleManualSave}
-              className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-500 transition-colors"
+              className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 transition-colors"
             >
               <Save className="w-3.5 h-3.5" />
               <span>Save</span>
@@ -291,7 +307,7 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
 
             <button
               onClick={handleClose}
-              className="rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-white transition-colors"
+              className="rounded-lg p-2 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors"
               aria-label="Close note editor"
             >
               <X className="w-4 h-4" />
@@ -299,10 +315,17 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
           </div>
         </div>
 
-        {/* Inline Unsaved Warning Banner (Replaces window.confirm) */}
+        {quotaError && (
+          <div className="bg-rose-50 border-b border-rose-200 px-4 sm:px-6 py-2 text-xs text-rose-800 flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{quotaError}</span>
+          </div>
+        )}
+
+        {/* Inline Unsaved Warning Banner */}
         {confirmDiscardOpen && (
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-950/40 border-b border-amber-500/30 px-4 sm:px-6 py-2.5 text-xs text-amber-200">
-            <span>You have unsaved edits in progress.</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-2.5 text-xs text-amber-900">
+            <span className="font-medium">You have unsaved edits in progress.</span>
             <div className="flex items-center gap-2">
               <button
                 onClick={async () => {
@@ -310,7 +333,7 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
                   setConfirmDiscardOpen(false);
                   onClose();
                 }}
-                className="rounded-md bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-500"
+                className="rounded-md bg-[#0F172A] px-3 py-1.5 font-semibold text-white hover:bg-slate-800"
               >
                 Save & Close
               </button>
@@ -320,7 +343,7 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
                   setConfirmDiscardOpen(false);
                   onClose();
                 }}
-                className="rounded-md border border-rose-500/30 bg-rose-950/30 px-3 py-1.5 text-rose-300 hover:bg-rose-950/50"
+                className="rounded-md border border-rose-300 bg-rose-50 px-3 py-1.5 text-rose-700 hover:bg-rose-100"
               >
                 Discard
               </button>
@@ -329,41 +352,41 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
         )}
 
         {/* Note Title Input */}
-        <div className="px-4 sm:px-6 pt-4 pb-2 bg-[#111827]">
+        <div className="px-4 sm:px-6 pt-4 pb-2 bg-white">
           <input
             type="text"
             value={title}
             onChange={(e) => handleTitleChange(e.target.value)}
             placeholder="Note Title..."
             maxLength={200}
-            className="w-full text-base sm:text-lg font-bold text-white placeholder-slate-600 bg-transparent border-none focus:outline-none"
+            className="w-full text-base sm:text-lg font-bold text-slate-900 placeholder-slate-400 bg-transparent border-none focus:outline-none"
           />
         </div>
 
         {/* Tags Row */}
-        <div className="px-4 sm:px-6 py-2 border-b border-slate-800/80 bg-[#111827] flex items-center gap-2">
-          <Tag className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+        <div className="px-4 sm:px-6 py-2 border-b border-slate-200 bg-white flex items-center gap-2">
+          <Tag className="w-3.5 h-3.5 text-slate-400 shrink-0" />
           <input
             type="text"
             value={tagsInput}
             onChange={(e) => handleTagsChange(e.target.value)}
             placeholder="Add tags separated by commas..."
-            className="w-full text-xs text-slate-300 placeholder-slate-600 bg-transparent border-none focus:outline-none font-mono"
+            className="w-full text-xs text-slate-700 placeholder-slate-400 bg-transparent border-none focus:outline-none font-mono"
           />
         </div>
 
-        {/* Main Note Body */}
-        <div className="flex-1 p-4 sm:p-6 bg-[#0E1422] overflow-y-auto">
+        {/* Main Note Paper Body */}
+        <div className="flex-1 p-4 sm:p-6 bg-[#F8FAFC] overflow-y-auto">
           <textarea
             value={content}
             onChange={(e) => handleContentChange(e.target.value)}
             placeholder="Write markdown or plain-text notes here..."
-            className="w-full h-full bg-transparent text-slate-200 placeholder-slate-600 text-sm leading-relaxed font-mono resize-none border-none focus:outline-none"
+            className="w-full h-full bg-transparent text-slate-800 placeholder-slate-400 text-sm leading-relaxed font-mono resize-none border-none focus:outline-none"
           />
         </div>
 
         {/* Footer Metrics */}
-        <div className="flex items-center justify-between border-t border-slate-800 px-4 sm:px-6 py-2.5 bg-[#0B0F19]/80 text-[11px] font-mono text-slate-500">
+        <div className="flex items-center justify-between border-t border-slate-200 px-4 sm:px-6 py-2.5 bg-[#F1F5F9] text-[11px] font-mono text-slate-600 tabular-nums">
           <div className="flex items-center gap-3">
             <span>{wordCount} word{wordCount === 1 ? '' : 's'}</span>
             <span aria-hidden="true">·</span>
@@ -379,7 +402,7 @@ export const NoteEditorModal: React.FC<NoteEditorModalProps> = ({
                   onClose();
                 }
               }}
-              className="text-rose-400 hover:text-rose-300 flex items-center gap-1 py-1"
+              className="text-rose-600 hover:text-rose-700 flex items-center gap-1 py-1 font-medium"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Trash Note</span>

@@ -23,9 +23,55 @@ import { localVault } from './localVault';
 import { VaultItem, ShareLink, ItemCategory, ActivityLogEntry, ActivityAction, StorageBackend } from '../types';
 
 export const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024; // 25 MiB = 26,214,400 bytes
+export const ACCOUNT_STORAGE_LIMIT_BYTES = 100 * 1024 * 1024; // 100 MiB overall cloud vault quota
+export const GUEST_STORAGE_LIMIT_BYTES = 10 * 1024 * 1024; // 10 MiB local browser quota
 export const MAX_FIRESTORE_BLOB_BYTES = 700 * 1024; // 700 KB safe under Firestore's 1 MiB doc limit
 const MAX_FIRESTORE_DATAURL_CHARS = 980000;
 const MAX_LOCAL_DATAURL_BYTES = 2 * 1024 * 1024; // 2 MiB safe localStorage threshold
+
+export function getAccountStorageLimitBytes(userId?: string): number {
+  return !userId || userId === 'guest-user'
+    ? GUEST_STORAGE_LIMIT_BYTES
+    : ACCOUNT_STORAGE_LIMIT_BYTES;
+}
+
+export function formatStorageBytes(bytes: number, decimals = 1): string {
+  if (!bytes || bytes <= 0) return '0 B';
+  const k = 1024;
+  const sizes = ['B', 'KB', 'MB', 'GB'];
+  const i = Math.min(sizes.length - 1, Math.floor(Math.log(bytes) / Math.log(k)));
+  const val = bytes / Math.pow(k, i);
+  return `${i === 0 ? Math.round(val) : val.toFixed(decimals)} ${sizes[i]}`;
+}
+
+export function calculateItemBytes(item: Partial<VaultItem>): number {
+  let total = item.sizeBytes && item.sizeBytes > 0 ? item.sizeBytes : 0;
+  const textPayload = `${item.title || ''}${item.content || ''}${item.url || ''}${item.originalFileName || ''}`;
+  if (textPayload.length > 0) {
+    try {
+      total += new TextEncoder().encode(textPayload).length;
+    } catch {
+      total += textPayload.length;
+    }
+  }
+  return total;
+}
+
+export function checkStorageQuota(
+  currentUsedBytes: number,
+  incomingBytes: number,
+  maxBytes: number
+): { allowed: boolean; availableBytes: number; error?: string } {
+  const availableBytes = Math.max(0, maxBytes - currentUsedBytes);
+  if (incomingBytes > availableBytes) {
+    return {
+      allowed: false,
+      availableBytes,
+      error: `Not enough vault storage: item needs ${formatStorageBytes(incomingBytes)}, only ${formatStorageBytes(availableBytes)} available of your ${formatStorageBytes(maxBytes, 0)} account limit. Purge items in Recently Deleted to free space.`
+    };
+  }
+  return { allowed: true, availableBytes };
+}
 
 // In-memory URL cache to keep Firestore blob reads quota-efficient
 const resolvedUrlCache = new Map<string, string>();
@@ -882,6 +928,20 @@ export const vaultService = {
       } catch (err) {
         console.warn('Clear activities remote note:', err);
       }
+    }
+  },
+
+  async syncUserStorageStats(userId: string, storageUsedBytes: number, itemCount: number): Promise<void> {
+    if (!userId || userId === 'guest-user') return;
+    try {
+      const userRef = doc(db, 'users', userId);
+      await updateDoc(userRef, {
+        storageUsedBytes: Math.max(0, Math.round(storageUsedBytes)),
+        itemCount: Math.max(0, Math.round(itemCount)),
+        updatedAt: new Date().toISOString()
+      });
+    } catch {
+      // Non-blocking profile stat sync (profile doc may not exist on first boot before AuthContext finishes creating it)
     }
   }
 };

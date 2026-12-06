@@ -121,13 +121,13 @@ export const ItemPreviewModal: React.FC<ItemPreviewModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-2 sm:p-4 overflow-y-auto">
-      <div className="my-auto w-full max-w-3xl rounded-2xl border border-slate-800 bg-[#111827] shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[90vh] animate-in fade-in zoom-in-95 duration-150">
-        {/* Top Action Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 px-4 sm:px-6 py-3.5 bg-[#0B0F19]/60">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-2 sm:p-4 overflow-y-auto">
+      <div className="my-auto w-full max-w-3xl rounded-2xl border border-slate-300 bg-white text-slate-900 shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[90vh] animate-in fade-in zoom-in-95 duration-150">
+        {/* Armored Top Action Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 px-4 sm:px-6 py-3.5 bg-[#0F172A]">
           <div className="flex items-center justify-between gap-2 min-w-0">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="text-xs uppercase font-mono tracking-wider text-indigo-400 shrink-0">
+              <span className="text-xs uppercase font-mono tracking-wider text-amber-400 shrink-0 font-semibold">
                 {item.category}
               </span>
               <span aria-hidden="true" className="text-slate-600 shrink-0">·</span>
@@ -136,7 +136,7 @@ export const ItemPreviewModal: React.FC<ItemPreviewModalProps> = ({
 
             <button
               onClick={onClose}
-              className="sm:hidden rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-white transition-colors shrink-0"
+              className="sm:hidden rounded-lg p-2 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors shrink-0"
               aria-label="Close preview"
             >
               <X className="w-5 h-5" />
@@ -146,8 +146,8 @@ export const ItemPreviewModal: React.FC<ItemPreviewModalProps> = ({
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               onClick={() => onToggleFavorite(item)}
-              className={`p-2 rounded-lg border border-slate-800 transition-colors ${
-                item.isFavorite ? 'text-amber-400 bg-amber-950/20' : 'text-slate-400 hover:text-white'
+              className={`p-2 rounded-lg border border-slate-700 transition-colors ${
+                item.isFavorite ? 'text-amber-400 bg-amber-500/15' : 'text-slate-300 hover:text-white'
               }`}
               title="Toggle Favorite"
               aria-label="Toggle favorite"
@@ -157,20 +157,20 @@ export const ItemPreviewModal: React.FC<ItemPreviewModalProps> = ({
 
             <button
               onClick={() => onTogglePin(item)}
-              className={`p-2 rounded-lg border border-slate-800 transition-colors ${
-                item.isPinned ? 'text-indigo-400 bg-indigo-950/20' : 'text-slate-400 hover:text-white'
+              className={`p-2 rounded-lg border border-slate-700 transition-colors ${
+                item.isPinned ? 'text-blue-400 bg-blue-500/15' : 'text-slate-300 hover:text-white'
               }`}
               title="Toggle Pin"
               aria-label="Toggle pin"
             >
-              <Pin className={`w-4 h-4 ${item.isPinned ? 'fill-indigo-400' : ''}`} />
+              <Pin className={`w-4 h-4 ${item.isPinned ? 'fill-blue-400' : ''}`} />
             </button>
 
             <button
               onClick={() => onShare(item)}
-              className="flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
+              className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-200 hover:text-white hover:bg-slate-800 transition-colors"
             >
-              <Share2 className="w-3.5 h-3.5 text-indigo-400" />
+              <Share2 className="w-3.5 h-3.5 text-amber-400" />
               <span>Share</span>
             </button>
 
@@ -179,7 +179,7 @@ export const ItemPreviewModal: React.FC<ItemPreviewModalProps> = ({
                 onClose();
                 onEdit(item);
               }}
-              className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-medium text-white hover:bg-indigo-500 transition-colors"
+              className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 transition-colors"
             >
               <Edit3 className="w-3.5 h-3.5" />
               <span>{item.type === 'note' ? 'Edit Note' : 'Edit Info'}</span>
@@ -189,7 +189,7 @@ export const ItemPreviewModal: React.FC<ItemPreviewModalProps> = ({
               <button
                 type="button"
                 onClick={handleDownload}
-                className="flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-2 text-xs font-medium text-white hover:bg-slate-700 transition-colors"
+                className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-500 transition-colors"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Download</span>
@@ -198,7 +198,7 @@ export const ItemPreviewModal: React.FC<ItemPreviewModalProps> = ({
 
             <button
               onClick={onClose}
-              className="hidden sm:inline-flex rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-white transition-colors ml-1"
+              className="hidden sm:inline-flex rounded-lg p-2 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors ml-1"
               aria-label="Close preview"
             >
               <X className="w-5 h-5" />
@@ -206,28 +206,28 @@ export const ItemPreviewModal: React.FC<ItemPreviewModalProps> = ({
           </div>
         </div>
 
-        {/* Content Body Viewer */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-[#0E1422]">
+        {/* Light Content Body Viewer */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-[#F8FAFC]">
           {resolvingFile && (
-            <div className="py-12 flex flex-col items-center justify-center gap-3 text-xs text-slate-400">
-              <Loader2 className="w-6 h-6 text-indigo-400 animate-spin" />
+            <div className="py-12 flex flex-col items-center justify-center gap-3 text-xs text-slate-500">
+              <Loader2 className="w-6 h-6 text-blue-600 animate-spin" />
               <span className="font-mono">Loading file from cloud vault...</span>
             </div>
           )}
 
           {item.type === 'note' && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between text-xs text-slate-400 border-b border-slate-800 pb-2">
-                <span>Text / Markdown Preview</span>
+              <div className="flex items-center justify-between text-xs text-slate-600 border-b border-slate-200 pb-2">
+                <span className="font-medium">Text / Markdown Preview</span>
                 <button
                   onClick={handleCopyText}
-                  className="flex items-center gap-1 text-indigo-400 hover:text-indigo-300 font-medium py-1"
+                  className="flex items-center gap-1 text-blue-700 hover:text-blue-800 font-medium py-1"
                 >
-                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>{copied ? 'Copied to Clipboard' : 'Copy Content'}</span>
                 </button>
               </div>
-              <pre className="whitespace-pre-wrap font-mono text-xs text-slate-200 leading-relaxed bg-[#0B0F19] p-4 rounded-xl border border-slate-800 selection:bg-indigo-500/30">
+              <pre className="whitespace-pre-wrap font-mono text-xs text-slate-800 leading-relaxed bg-white p-4 rounded-xl border border-slate-200 selection:bg-blue-500/20 shadow-xs">
                 {item.content || '(Empty Note)'}
               </pre>
             </div>
@@ -235,7 +235,7 @@ export const ItemPreviewModal: React.FC<ItemPreviewModalProps> = ({
 
           {!resolvingFile && item.category === 'image' && resolvedUrl && (
             <div className="flex flex-col items-center justify-center space-y-4">
-              <div className="max-h-[55vh] w-full flex items-center justify-center rounded-xl overflow-hidden bg-black/60 border border-slate-800 p-2">
+              <div className="max-h-[55vh] w-full flex items-center justify-center rounded-xl overflow-hidden bg-slate-900 border border-slate-300 p-2">
                 <img
                   src={resolvedUrl}
                   alt={item.title}
@@ -248,12 +248,12 @@ export const ItemPreviewModal: React.FC<ItemPreviewModalProps> = ({
 
           {!resolvingFile && item.mimeType?.includes('pdf') && resolvedUrl && (
             <div className="space-y-3">
-              <div className="flex items-center justify-between text-xs text-slate-400">
-                <span>PDF Document Embed</span>
+              <div className="flex items-center justify-between text-xs text-slate-600">
+                <span className="font-medium">PDF Document Embed</span>
                 <button
                   type="button"
                   onClick={handleDownload}
-                  className="flex items-center gap-1 text-indigo-400 hover:text-indigo-300"
+                  className="flex items-center gap-1 text-blue-700 hover:text-blue-800 font-medium"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>Download PDF</span>
@@ -261,22 +261,22 @@ export const ItemPreviewModal: React.FC<ItemPreviewModalProps> = ({
               </div>
               <iframe
                 src={resolvedUrl.startsWith('data:') ? resolvedUrl : `${resolvedUrl}#toolbar=0`}
-                className="w-full h-80 sm:h-96 rounded-xl border border-slate-800 bg-white/5"
+                className="w-full h-80 sm:h-96 rounded-xl border border-slate-300 bg-white"
                 title={item.title}
               />
             </div>
           )}
 
           {item.type === 'link' && item.url && (
-            <div className="space-y-4 rounded-xl border border-slate-800 bg-[#0B0F19] p-5 sm:p-6 text-center">
-              <div className="w-12 h-12 mx-auto rounded-full bg-purple-900/30 border border-purple-500/30 flex items-center justify-center text-purple-400">
+            <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 sm:p-6 text-center shadow-xs">
+              <div className="w-12 h-12 mx-auto rounded-full bg-violet-50 border border-violet-200 flex items-center justify-center text-violet-600">
                 <ExternalLink className="w-6 h-6" />
               </div>
               <div>
-                <h3 className="text-base font-semibold text-white">{item.title}</h3>
-                <p className="text-xs font-mono text-indigo-400 mt-1 break-all">{item.url}</p>
+                <h3 className="text-base font-semibold text-slate-900">{item.title}</h3>
+                <p className="text-xs font-mono text-blue-700 mt-1 break-all">{item.url}</p>
                 {item.content && (
-                  <p className="text-xs text-slate-300 mt-3 max-w-md mx-auto leading-relaxed">
+                  <p className="text-xs text-slate-600 mt-3 max-w-md mx-auto leading-relaxed">
                     {item.content}
                   </p>
                 )}
@@ -287,17 +287,17 @@ export const ItemPreviewModal: React.FC<ItemPreviewModalProps> = ({
                     href={item.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 transition-colors min-h-[40px]"
+                    className="flex items-center gap-2 rounded-lg bg-[#0F172A] px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition-colors min-h-[40px]"
                   >
                     <span>Open Target Website</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
+                    <ExternalLink className="w-3.5 h-3.5 text-amber-400" />
                   </a>
                 )}
                 <button
                   onClick={handleCopyText}
-                  className="flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-slate-300 hover:text-white min-h-[40px]"
+                  className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 min-h-[40px]"
                 >
-                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>{copied ? 'Copied' : 'Copy Link'}</span>
                 </button>
               </div>
@@ -305,13 +305,13 @@ export const ItemPreviewModal: React.FC<ItemPreviewModalProps> = ({
           )}
 
           {!resolvingFile && item.type === 'file' && !(item.mimeType?.includes('pdf') && resolvedUrl) && item.category !== 'image' && (
-            <div className="space-y-4 rounded-xl border border-slate-800 bg-[#0B0F19] p-5 sm:p-6 text-center">
-              <div className="w-12 h-12 mx-auto rounded-full bg-blue-900/30 border border-blue-500/30 flex items-center justify-center text-blue-400">
+            <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 sm:p-6 text-center shadow-xs">
+              <div className="w-12 h-12 mx-auto rounded-full bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600">
                 <FileText className="w-6 h-6" />
               </div>
               <div>
-                <h3 className="text-base font-semibold text-white">{item.title}</h3>
-                <p className="text-xs text-slate-400 mt-1 font-mono break-all">
+                <h3 className="text-base font-semibold text-slate-900">{item.title}</h3>
+                <p className="text-xs text-slate-600 mt-1 font-mono break-all">
                   {item.originalFileName || item.title}
                 </p>
                 <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
@@ -323,9 +323,9 @@ export const ItemPreviewModal: React.FC<ItemPreviewModalProps> = ({
                   <button
                     type="button"
                     onClick={handleDownload}
-                    className="flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 transition-colors min-h-[40px]"
+                    className="flex items-center gap-2 rounded-lg bg-[#0F172A] px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition-colors min-h-[40px]"
                   >
-                    <Download className="w-4 h-4" />
+                    <Download className="w-4 h-4 text-amber-400" />
                     <span>Download File</span>
                   </button>
                 </div>
@@ -338,22 +338,22 @@ export const ItemPreviewModal: React.FC<ItemPreviewModalProps> = ({
           )}
 
           {/* Detailed Item Metadata Sheet */}
-          <div className="mt-6 pt-5 border-t border-slate-800/80 grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs font-mono">
+          <div className="mt-6 pt-5 border-t border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs font-mono">
             <div>
               <span className="text-[11px] text-slate-500 block mb-1">Created</span>
-              <span className="text-slate-300 tabular-nums">{formatDate(item.createdAt)}</span>
+              <span className="text-slate-900 font-medium tabular-nums">{formatDate(item.createdAt)}</span>
             </div>
             <div>
               <span className="text-[11px] text-slate-500 block mb-1">Last Modified</span>
-              <span className="text-slate-300 tabular-nums">{formatDate(item.updatedAt)}</span>
+              <span className="text-slate-900 font-medium tabular-nums">{formatDate(item.updatedAt)}</span>
             </div>
             <div>
               <span className="text-[11px] text-slate-500 block mb-1">File Size</span>
-              <span className="text-slate-300 tabular-nums">{formatBytes(item.sizeBytes)}</span>
+              <span className="text-slate-900 font-medium tabular-nums">{formatBytes(item.sizeBytes)}</span>
             </div>
             <div>
               <span className="text-[11px] text-slate-500 block mb-1">Storage Mode</span>
-              <span className="text-slate-300 truncate block">
+              <span className="text-slate-900 font-medium truncate block">
                 {item.storageBackend === 'firestore'
                   ? 'Firestore Vault'
                   : item.storageBackend === 'storage'
@@ -364,11 +364,11 @@ export const ItemPreviewModal: React.FC<ItemPreviewModalProps> = ({
           </div>
 
           {item.tags && item.tags.length > 0 && (
-            <div className="mt-4 pt-3 border-t border-slate-800/50 flex items-center gap-2 text-xs">
-              <Tag className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+            <div className="mt-4 pt-3 border-t border-slate-200 flex items-center gap-2 text-xs">
+              <Tag className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               <div className="flex flex-wrap gap-2">
                 {item.tags.map((t) => (
-                  <span key={t} className="text-xs text-indigo-300">
+                  <span key={t} className="text-xs font-medium text-blue-700">
                     #{t}
                   </span>
                 ))}
@@ -378,13 +378,13 @@ export const ItemPreviewModal: React.FC<ItemPreviewModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between border-t border-slate-800 px-4 sm:px-6 py-3 bg-[#0B0F19]/60 text-xs">
+        <div className="flex items-center justify-between border-t border-slate-200 px-4 sm:px-6 py-3 bg-[#F1F5F9] text-xs">
           <button
             onClick={() => {
               onClose();
               onTrash(item);
             }}
-            className="flex items-center gap-1.5 text-rose-400 hover:text-rose-300 transition-colors py-1"
+            className="flex items-center gap-1.5 text-rose-600 hover:text-rose-700 font-medium transition-colors py-1"
           >
             <Trash2 className="w-3.5 h-3.5" />
             <span>Move to Recently Deleted</span>
@@ -392,7 +392,7 @@ export const ItemPreviewModal: React.FC<ItemPreviewModalProps> = ({
 
           <button
             onClick={onClose}
-            className="rounded-lg bg-slate-800 px-4 py-2 text-slate-200 hover:bg-slate-700 transition-colors min-h-[38px]"
+            className="rounded-lg bg-[#0F172A] px-4 py-2 font-semibold text-white hover:bg-slate-800 transition-colors min-h-[38px]"
           >
             Close
           </button>

@@ -81,46 +81,46 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
-      <div className="my-auto w-full max-w-md rounded-2xl border border-slate-800 bg-[#111827] shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
+      <div className="my-auto w-full max-w-md rounded-2xl border border-slate-300 bg-white shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         
-        {/* Header */}
-        <div className="relative border-b border-slate-800 px-5 sm:px-6 pt-6 pb-4 bg-[#0B0F19]/60">
+        {/* Armored Vault Header */}
+        <div className="relative border-b border-slate-800 px-5 sm:px-6 pt-6 pb-4 bg-[#0F172A]">
           <button
             onClick={onClose}
-            className="absolute right-4 top-4 rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="absolute right-4 top-4 rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-white transition-colors"
             aria-label="Close sign in dialog"
           >
             <X className="w-4 h-4" />
           </button>
 
           <div className="flex items-center gap-2.5 mb-2">
-            <div className="w-8 h-8 rounded-lg bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
+            <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-400/30 flex items-center justify-center text-amber-400">
               <Shield className="w-4 h-4" />
             </div>
             <h2 className="text-base font-bold text-white tracking-tight">PocketVault</h2>
           </div>
 
           <p className="text-xs text-slate-400">
-            {mode === 'signin' && 'Sign in to access your synchronized personal vault.'}
-            {mode === 'signup' && 'Create your private cloud locker in seconds.'}
+            {mode === 'signin' && 'Sign in to unlock your synchronized personal vault.'}
+            {mode === 'signup' && 'Create your private cloud locker with 100 MB storage.'}
             {mode === 'reset' && 'Reset your account password via verified email.'}
           </p>
         </div>
 
-        <div className="p-6 space-y-4">
+        <div className="p-6 space-y-4 bg-white">
           
           {/* Feedback Alerts */}
           {errorMsg && (
-            <div className="flex items-start gap-2 p-3 rounded-lg border border-rose-500/30 bg-rose-950/40 text-xs text-rose-300">
-              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+            <div className="flex items-start gap-2 p-3 rounded-lg border border-rose-200 bg-rose-50 text-xs text-rose-700">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
               <span>{errorMsg}</span>
             </div>
           )}
 
           {successMsg && (
-            <div className="flex items-start gap-2 p-3 rounded-lg border border-emerald-500/30 bg-emerald-950/40 text-xs text-emerald-300">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+            <div className="flex items-start gap-2 p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-xs text-emerald-700">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
               <span>{successMsg}</span>
             </div>
           )}
@@ -132,7 +132,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                 type="button"
                 onClick={handleGoogleSignIn}
                 disabled={isLoading}
-                className="w-full flex items-center justify-center gap-2.5 rounded-xl border border-slate-700 bg-slate-900/80 hover:bg-slate-800 py-2.5 px-4 text-xs font-semibold text-white transition-colors"
+                className="w-full flex items-center justify-center gap-2.5 rounded-xl border border-slate-300 bg-[#F8FAFC] hover:bg-slate-100 py-2.5 px-4 text-xs font-semibold text-slate-800 transition-colors shadow-xs"
               >
                 <svg className="w-4 h-4" viewBox="0 0 24 24">
                   <path
@@ -156,8 +156,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
               </button>
 
               <div className="relative flex items-center justify-center my-2">
-                <span className="w-full border-t border-slate-800" />
-                <span className="bg-[#111827] px-2 text-[10px] text-slate-500 uppercase tracking-wider font-mono">
+                <span className="w-full border-t border-slate-200" />
+                <span className="bg-white px-2.5 text-[10px] text-slate-400 uppercase tracking-wider font-mono">
                   Or Email
                 </span>
               </div>
@@ -168,7 +168,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
           <form onSubmit={handleSubmit} className="space-y-3">
             {mode === 'signup' && (
               <div>
-                <label className="text-[11px] font-medium text-slate-400 block mb-1">
+                <label className="text-[11px] font-semibold text-slate-600 block mb-1">
                   Full Name / Alias (Optional)
                 </label>
                 <input
@@ -176,24 +176,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   placeholder="Alex Doe"
-                  className="w-full rounded-lg border border-slate-800 bg-[#0B0F19] px-3 py-2 text-xs text-white placeholder-slate-600 focus:border-indigo-500 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none"
                 />
               </div>
             )}
 
             <div>
-              <label className="text-[11px] font-medium text-slate-400 block mb-1">
+              <label className="text-[11px] font-semibold text-slate-600 block mb-1">
                 Email Address
               </label>
               <div className="relative">
-                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500 pointer-events-none" />
+                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
                 <input
                   type="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@example.com"
-                  className="w-full rounded-lg border border-slate-800 bg-[#0B0F19] pl-9 pr-3 py-2 text-xs text-white placeholder-slate-600 focus:border-indigo-500 focus:outline-none font-mono"
+                  className="w-full rounded-lg border border-slate-300 bg-[#F8FAFC] pl-9 pr-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none font-mono"
                 />
               </div>
             </div>
@@ -201,21 +201,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
             {mode !== 'reset' && (
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] font-medium text-slate-400">
+                  <label className="text-[11px] font-semibold text-slate-600">
                     Password
                   </label>
                   {mode === 'signin' && (
                     <button
                       type="button"
                       onClick={() => { setMode('reset'); setErrorMsg(null); }}
-                      className="text-[11px] text-indigo-400 hover:text-indigo-300"
+                      className="text-[11px] font-medium text-blue-600 hover:text-blue-700"
                     >
                       Forgot password?
                     </button>
                   )}
                 </div>
                 <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500 pointer-events-none" />
+                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
                   <input
                     type="password"
                     required
@@ -223,7 +223,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="w-full rounded-lg border border-slate-800 bg-[#0B0F19] pl-9 pr-3 py-2 text-xs text-white placeholder-slate-600 focus:border-indigo-500 focus:outline-none font-mono"
+                    className="w-full rounded-lg border border-slate-300 bg-[#F8FAFC] pl-9 pr-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none font-mono"
                   />
                 </div>
               </div>
@@ -232,7 +232,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full flex items-center justify-center gap-2 rounded-xl bg-indigo-600 py-2.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50 transition-colors mt-2"
+              className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#0F172A] py-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 transition-colors mt-2 shadow-sm"
             >
               {isLoading ? (
                 <>
@@ -253,14 +253,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
           </form>
 
           {/* Mode Switchers */}
-          <div className="pt-2 text-center text-xs text-slate-400">
+          <div className="pt-2 text-center text-xs text-slate-500">
             {mode === 'signin' && (
               <p>
                 Don't have an account?{' '}
                 <button
                   type="button"
                   onClick={() => { setMode('signup'); setErrorMsg(null); }}
-                  className="font-medium text-indigo-400 hover:text-indigo-300 underline underline-offset-2"
+                  className="font-semibold text-blue-600 hover:text-blue-700 underline underline-offset-2"
                 >
                   Create one now
                 </button>
@@ -273,7 +273,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                 <button
                   type="button"
                   onClick={() => { setMode('signin'); setErrorMsg(null); }}
-                  className="font-medium text-indigo-400 hover:text-indigo-300 underline underline-offset-2"
+                  className="font-semibold text-blue-600 hover:text-blue-700 underline underline-offset-2"
                 >
                   Sign in
                 </button>
@@ -284,7 +284,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
               <button
                 type="button"
                 onClick={() => { setMode('signin'); setErrorMsg(null); }}
-                className="font-medium text-indigo-400 hover:text-indigo-300 underline underline-offset-2"
+                className="font-semibold text-blue-600 hover:text-blue-700 underline underline-offset-2"
               >
                 Back to Sign In
               </button>
@@ -292,13 +292,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
           </div>
 
           {/* Guest Access Alternative */}
-          <div className="pt-3 border-t border-slate-800/80 text-center">
+          <div className="pt-3 border-t border-slate-200 text-center">
             <button
               type="button"
               onClick={handleGuestMode}
-              className="text-xs text-slate-500 hover:text-slate-300 transition-colors"
+              className="text-xs text-slate-500 hover:text-slate-800 font-medium transition-colors"
             >
-              Continue in Guest Offline Mode (Local browser only)
+              Continue in Guest Offline Mode (10 MB local browser locker)
             </button>
           </div>
 
