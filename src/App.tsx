@@ -55,6 +55,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { ActivityLogPanel } from './components/ActivityLogPanel';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { Analytics } from '@vercel/analytics/react';
 
 interface ToastState {
   id: number;
@@ -1003,6 +1004,7 @@ export default function App() {
       <AuthProvider>
         <MainVaultApp />
       </AuthProvider>
+      <Analytics />
     </ErrorBoundary>
   );
 }
