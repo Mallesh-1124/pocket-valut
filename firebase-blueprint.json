@@ -160,7 +160,7 @@
     },
     "FileBlob": {
       "title": "FileBlob",
-      "description": "Private Firestore binary fallback document for files up to 700 KB when Cloud Storage is unavailable on free Spark tier",
+      "description": "Private Firestore binary fallback manifest/document (single-doc <= 700 KB, or chunked up to 10 MiB when Cloud Storage is unavailable)",
       "type": "object",
       "properties": {
         "id": {
@@ -187,12 +187,16 @@
         },
         "sizeBytes": {
           "type": "number",
-          "description": "Original binary size in bytes (max 716800)"
+          "description": "Original binary size in bytes (max 10485760 for chunked fallback, 716800 for single-doc)"
         },
         "dataUrl": {
           "type": "string",
           "maxLength": 980000,
-          "description": "Base64 Data URL payload stored safely under the 1 MiB document cap"
+          "description": "Base64 Data URL payload for single-doc files <= 700 KB"
+        },
+        "chunkCount": {
+          "type": "number",
+          "description": "Number of chunks stored in /chunks subcollection for files > 700 KB"
         },
         "createdAt": {
           "type": "string",
@@ -200,7 +204,47 @@
           "description": "ISO timestamp of creation"
         }
       },
-      "required": ["id", "ownerUid", "fileName", "mimeType", "sizeBytes", "dataUrl", "createdAt"]
+      "required": ["id", "ownerUid", "fileName", "mimeType", "sizeBytes", "createdAt"]
+    },
+    "FileBlobChunk": {
+      "title": "FileBlobChunk",
+      "description": "Single base64 chunk belonging to a chunked FileBlob manifest",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "maxLength": 16,
+          "description": "Chunk index ID"
+        },
+        "ownerUid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "Firebase UID of chunk owner"
+        },
+        "blobId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "Parent FileBlob document ID"
+        },
+        "index": {
+          "type": "number",
+          "description": "Zero-based chunk order index"
+        },
+        "data": {
+          "type": "string",
+          "maxLength": 650000,
+          "description": "Slice of the base64 Data URL payload"
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "ISO timestamp of creation"
+        }
+      },
+      "required": ["id", "ownerUid", "blobId", "index", "data", "createdAt"]
     },
     "ActivityLog": {
       "title": "ActivityLog",
@@ -313,7 +357,7 @@
     },
     "SharePayload": {
       "title": "SharePayload",
-      "description": "Optional companion payload storing Firestore-fallback binary bytes for an active share link",
+      "description": "Companion payload storing Firestore-fallback binary bytes or chunk manifest for an active share link",
       "type": "object",
       "properties": {
         "id": {
@@ -346,12 +390,16 @@
         },
         "sizeBytes": {
           "type": "number",
-          "description": "Binary size in bytes (max 716800)"
+          "description": "Binary size in bytes (max 10485760)"
         },
         "dataUrl": {
           "type": "string",
           "maxLength": 980000,
-          "description": "Base64 Data URL payload"
+          "description": "Base64 Data URL payload for single-doc files"
+        },
+        "chunkCount": {
+          "type": "number",
+          "description": "Number of chunks stored in /shareLinks/{shareId}/chunks for files > 700 KB"
         },
         "createdAt": {
           "type": "string",
@@ -359,7 +407,47 @@
           "description": "ISO creation timestamp"
         }
       },
-      "required": ["id", "ownerUid", "shareId", "fileName", "mimeType", "sizeBytes", "dataUrl", "createdAt"]
+      "required": ["id", "ownerUid", "shareId", "fileName", "mimeType", "sizeBytes", "createdAt"]
+    },
+    "SharePayloadChunk": {
+      "title": "SharePayloadChunk",
+      "description": "Single base64 chunk belonging to a chunked shared attachment",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "maxLength": 16,
+          "description": "Chunk index ID"
+        },
+        "ownerUid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "UID of share owner"
+        },
+        "shareId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "Parent ShareLink ID"
+        },
+        "index": {
+          "type": "number",
+          "description": "Zero-based chunk order index"
+        },
+        "data": {
+          "type": "string",
+          "maxLength": 650000,
+          "description": "Slice of the base64 Data URL payload"
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "ISO creation timestamp"
+        }
+      },
+      "required": ["id", "ownerUid", "shareId", "index", "data", "createdAt"]
     }
   },
   "firestore": {
@@ -379,7 +467,13 @@
       "schema": {
         "$ref": "#/entities/FileBlob"
       },
-      "description": "Private binary fallback documents (<= 700 KB) for Spark/free-tier uploads"
+      "description": "Private binary fallback documents/manifests for free-tier uploads"
+    },
+    "/users/{uid}/fileBlobs/{blobId}/chunks/{chunkId}": {
+      "schema": {
+        "$ref": "#/entities/FileBlobChunk"
+      },
+      "description": "Base64 slices for chunked free-tier file uploads (> 700 KB up to 10 MiB)"
     },
     "/users/{uid}/activities/{activityId}": {
       "schema": {
@@ -397,7 +491,13 @@
       "schema": {
         "$ref": "#/entities/SharePayload"
       },
-      "description": "Companion share attachment bytes gated by parent ShareLink revocation/expiration state"
+      "description": "Companion share attachment bytes or chunk manifest gated by parent ShareLink revocation/expiration state"
+    },
+    "/shareLinks/{shareId}/chunks/{chunkId}": {
+      "schema": {
+        "$ref": "#/entities/SharePayloadChunk"
+      },
+      "description": "Base64 slices for chunked shared attachments gated by parent ShareLink state"
     }
   }
 }

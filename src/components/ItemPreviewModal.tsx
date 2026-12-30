@@ -276,7 +276,11 @@ export const ItemPreviewModal: React.FC<ItemPreviewModalProps> = ({
                 </button>
               </div>
               <iframe
-                src={resolvedUrl.startsWith('data:') ? resolvedUrl : `${resolvedUrl}#toolbar=0`}
+                src={
+                  resolvedUrl.startsWith('data:') || resolvedUrl.startsWith('blob:')
+                    ? resolvedUrl
+                    : `${resolvedUrl}#toolbar=0`
+                }
                 className="w-full h-80 sm:h-96 rounded-xl border border-slate-300 bg-white"
                 title={item.title}
               />

@@ -25,9 +25,13 @@ import { VaultItem, ShareLink, ItemCategory, ActivityLogEntry, ActivityAction, S
 export const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024; // 25 MiB = 26,214,400 bytes
 export const ACCOUNT_STORAGE_LIMIT_BYTES = 100 * 1024 * 1024; // 100 MiB overall cloud vault quota
 export const GUEST_STORAGE_LIMIT_BYTES = 10 * 1024 * 1024; // 10 MiB local browser quota
-export const MAX_FIRESTORE_BLOB_BYTES = 700 * 1024; // 700 KB safe under Firestore's 1 MiB doc limit
+export const MAX_FIRESTORE_BLOB_BYTES = 700 * 1024; // 700 KB single-doc fast path
+export const MAX_FIRESTORE_CHUNKED_BYTES = 10 * 1024 * 1024; // 10 MiB chunked free-tier fallback
+const FIRESTORE_CHUNK_CHARS = 600000; // 600 KB base64 slice per Firestore doc (well under 1 MiB limit)
+const MAX_FIRESTORE_CHUNKS = 30;
 const MAX_FIRESTORE_DATAURL_CHARS = 980000;
 const MAX_LOCAL_DATAURL_BYTES = 2 * 1024 * 1024; // 2 MiB safe localStorage threshold
+const STORAGE_RETRY_COOLDOWN_MS = 5 * 60 * 1000; // Cache unavailable Storage for 5 min to avoid batch stalls
 
 export function getAccountStorageLimitBytes(userId?: string): number {
   return !userId || userId === 'guest-user'
@@ -73,12 +77,49 @@ export function checkStorageQuota(
   return { allowed: true, availableBytes };
 }
 
-// In-memory URL cache to keep Firestore blob reads quota-efficient
+// In-memory caches to keep Firestore blob reads quota-efficient and avoid repeated Storage stalls
 const resolvedUrlCache = new Map<string, string>();
+const rawDataUrlCache = new Map<string, string>();
 let lastUploadMode: StorageBackend | null = null;
+let storageUnavailableUntil = 0;
 
 export function getLastUploadMode(): StorageBackend | null {
   return lastUploadMode;
+}
+
+function dataUrlToBlobUrl(dataUrl: string): string {
+  try {
+    const commaIdx = dataUrl.indexOf(',');
+    if (commaIdx === -1) return dataUrl;
+    const header = dataUrl.slice(0, commaIdx);
+    const base64 = dataUrl.slice(commaIdx + 1);
+    const mimeMatch = header.match(/data:([^;]+)/);
+    const mime = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return URL.createObjectURL(new Blob([bytes], { type: mime }));
+  } catch {
+    return dataUrl;
+  }
+}
+
+function toDisplayUrl(cacheKey: string, dataUrl: string): string {
+  rawDataUrlCache.set(cacheKey, dataUrl);
+  // Use Blob URLs for larger payloads so PDF iframes and <video> tags play reliably on Chrome/Safari/mobile
+  const displayUrl = dataUrl.length > 500000 ? dataUrlToBlobUrl(dataUrl) : dataUrl;
+  resolvedUrlCache.set(cacheKey, displayUrl);
+  return displayUrl;
+}
+
+function splitIntoChunks(dataUrl: string): string[] {
+  const chunks: string[] = [];
+  for (let i = 0; i < dataUrl.length; i += FIRESTORE_CHUNK_CHARS) {
+    chunks.push(dataUrl.slice(i, i + FIRESTORE_CHUNK_CHARS));
+  }
+  return chunks;
 }
 
 // Prohibited extensions and MIME types
@@ -194,8 +235,10 @@ export function triggerFileDownload(url: string, fileName: string): void {
   const a = document.createElement('a');
   a.href = url;
   a.download = fileName || 'download';
-  a.target = '_blank';
-  a.rel = 'noreferrer';
+  if (!url.startsWith('blob:')) {
+    a.target = '_blank';
+    a.rel = 'noreferrer';
+  }
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -397,8 +440,25 @@ export const vaultService = {
 
     if (item.blobId && uid !== 'guest-user') {
       try {
-        resolvedUrlCache.delete(`${uid}:${item.blobId}`);
-        await deleteDoc(doc(db, 'users', uid, 'fileBlobs', item.blobId));
+        const cacheKey = `${uid}:${item.blobId}`;
+        const cached = resolvedUrlCache.get(cacheKey);
+        if (cached?.startsWith('blob:')) {
+          URL.revokeObjectURL(cached);
+        }
+        resolvedUrlCache.delete(cacheKey);
+        rawDataUrlCache.delete(cacheKey);
+
+        const blobRef = doc(db, 'users', uid, 'fileBlobs', item.blobId);
+        const blobSnap = await getDoc(blobRef);
+        if (blobSnap.exists()) {
+          const data = blobSnap.data() as { chunkCount?: number };
+          if (data.chunkCount && data.chunkCount > 0) {
+            for (let i = 0; i < data.chunkCount; i++) {
+              await deleteDoc(doc(db, 'users', uid, 'fileBlobs', item.blobId, 'chunks', String(i)));
+            }
+          }
+          await deleteDoc(blobRef);
+        }
       } catch (e) {
         console.warn('Firestore blob cleanup note:', e);
       }
@@ -422,46 +482,109 @@ export const vaultService = {
     }
   },
 
-  // Persist smaller files (<= 700 KB) inside private Firestore blob subcollection when Cloud Storage is unavailable
+  // Persist files inside private Firestore blob subcollection (single doc <= 700 KB, or chunked up to 10 MiB)
   async saveBlobFallback(
     uid: string,
     file: File,
     onProgress?: (percent: number) => void
   ): Promise<UploadResult> {
-    if (file.size > MAX_FIRESTORE_BLOB_BYTES) {
+    if (file.size > MAX_FIRESTORE_CHUNKED_BYTES) {
       throw new Error(
-        `Cloud Storage is not active on this Firebase project yet. Files up to 700 KB sync automatically via the free Firestore tier; "${file.name}" is ${(file.size / 1024).toFixed(0)} KB.`
+        `Cloud Storage is not active on this Firebase project yet. Free-tier Firestore sync supports files up to 10 MB; "${file.name}" is ${formatStorageBytes(file.size)}. Enable Firebase Cloud Storage for files up to 25 MB.`
       );
     }
 
-    if (onProgress) onProgress(45);
+    if (onProgress) onProgress(15);
     const dataUrl = await fileToDataUrl(file);
-    if (dataUrl.length > MAX_FIRESTORE_DATAURL_CHARS) {
-      throw new Error(
-        'Encoded file exceeds the free-tier Firestore 1 MiB document safety limit. Please enable Firebase Cloud Storage or choose a file under 700 KB.'
-      );
-    }
-
-    if (onProgress) onProgress(80);
     const blobId = `blob_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
     const sanitized = sanitizeFileName(file.name);
     const blobPath = `users/${uid}/fileBlobs/${blobId}`;
+    const cacheKey = `${uid}:${blobId}`;
+    const createdAt = new Date().toISOString();
 
+    // Fast path: single Firestore document for files <= 700 KB
+    if (file.size <= MAX_FIRESTORE_BLOB_BYTES && dataUrl.length <= MAX_FIRESTORE_DATAURL_CHARS) {
+      if (onProgress) onProgress(75);
+      try {
+        await setDoc(doc(db, 'users', uid, 'fileBlobs', blobId), {
+          id: blobId,
+          ownerUid: uid,
+          fileName: sanitized.substring(0, 255) || 'file',
+          mimeType: (file.type || 'application/octet-stream').substring(0, 128),
+          sizeBytes: file.size,
+          dataUrl,
+          createdAt
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, blobPath);
+      }
+
+      toDisplayUrl(cacheKey, dataUrl);
+      lastUploadMode = 'firestore';
+      if (onProgress) onProgress(100);
+
+      return {
+        downloadUrl: '',
+        storagePath: `firestore/${blobId}`,
+        storageBackend: 'firestore',
+        blobId
+      };
+    }
+
+    // Chunked path: split base64 payload across /chunks subcollection for files > 700 KB up to 10 MiB
+    const chunks = splitIntoChunks(dataUrl);
+    if (chunks.length > MAX_FIRESTORE_CHUNKS) {
+      throw new Error(
+        `Encoded file "${file.name}" exceeds the free-tier Firestore chunk limit. Please enable Firebase Cloud Storage or choose a smaller file.`
+      );
+    }
+
+    const blobRef = doc(db, 'users', uid, 'fileBlobs', blobId);
     try {
-      await setDoc(doc(db, 'users', uid, 'fileBlobs', blobId), {
+      await setDoc(blobRef, {
         id: blobId,
         ownerUid: uid,
         fileName: sanitized.substring(0, 255) || 'file',
         mimeType: (file.type || 'application/octet-stream').substring(0, 128),
         sizeBytes: file.size,
-        dataUrl,
-        createdAt: new Date().toISOString()
+        chunkCount: chunks.length,
+        createdAt
       });
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, blobPath);
     }
 
-    resolvedUrlCache.set(`${uid}:${blobId}`, dataUrl);
+    const writtenChunkIds: string[] = [];
+    try {
+      for (let i = 0; i < chunks.length; i++) {
+        const chunkId = String(i);
+        await setDoc(doc(db, 'users', uid, 'fileBlobs', blobId, 'chunks', chunkId), {
+          id: chunkId,
+          ownerUid: uid,
+          blobId,
+          index: i,
+          data: chunks[i],
+          createdAt
+        });
+        writtenChunkIds.push(chunkId);
+        if (onProgress) {
+          onProgress(Math.round(20 + ((i + 1) / chunks.length) * 80));
+        }
+      }
+    } catch (err) {
+      // Roll back partial chunks + manifest so failed uploads leave no orphans
+      for (const id of writtenChunkIds) {
+        try {
+          await deleteDoc(doc(db, 'users', uid, 'fileBlobs', blobId, 'chunks', id));
+        } catch {}
+      }
+      try {
+        await deleteDoc(blobRef);
+      } catch {}
+      handleFirestoreError(err, OperationType.WRITE, `${blobPath}/chunks`);
+    }
+
+    toDisplayUrl(cacheKey, dataUrl);
     lastUploadMode = 'firestore';
     if (onProgress) onProgress(100);
 
@@ -473,7 +596,7 @@ export const vaultService = {
     };
   },
 
-  // Upload file with Cloud Storage primary + automatic Spark free-tier Firestore blob fallback
+  // Upload file with Cloud Storage primary + automatic free-tier Firestore fallback (single-doc & chunked)
   async uploadFile(
     userId: string,
     file: File,
@@ -504,6 +627,11 @@ export const vaultService = {
           }
         }, 70);
       });
+    }
+
+    // If Storage was recently confirmed inactive, skip the 5.5s stall and go straight to Firestore sync
+    if (Date.now() < storageUnavailableUntil) {
+      return await this.saveBlobFallback(uid, file, onProgress);
     }
 
     // Cap Storage retry window so unconfigured/CORS Spark projects fail fast into Firestore fallback
@@ -568,9 +696,51 @@ export const vaultService = {
 
       return storageResult;
     } catch (storageError) {
-      console.warn('Cloud Storage unavailable, attempting Firestore fallback:', storageError);
+      storageUnavailableUntil = Date.now() + STORAGE_RETRY_COOLDOWN_MS;
+      console.warn('Cloud Storage unavailable, using Firestore sync fallback:', storageError);
       return await this.saveBlobFallback(uid, file, onProgress);
     }
+  },
+
+  // Internal helper: assemble raw base64 dataUrl from single-doc or chunked Firestore fileBlob
+  async resolveRawDataUrl(item: VaultItem): Promise<string | null> {
+    if (!item.blobId || !item.ownerUid || item.ownerUid === 'guest-user') return null;
+
+    const cacheKey = `${item.ownerUid}:${item.blobId}`;
+    const cachedRaw = rawDataUrlCache.get(cacheKey);
+    if (cachedRaw) return cachedRaw;
+
+    const blobPath = `users/${item.ownerUid}/fileBlobs/${item.blobId}`;
+    try {
+      const snap = await getDoc(doc(db, 'users', item.ownerUid, 'fileBlobs', item.blobId));
+      if (!snap.exists()) return null;
+
+      const data = snap.data() as { dataUrl?: string; chunkCount?: number };
+      if (data.dataUrl) {
+        rawDataUrlCache.set(cacheKey, data.dataUrl);
+        return data.dataUrl;
+      }
+
+      if (data.chunkCount && data.chunkCount > 0) {
+        const chunkPromises = Array.from({ length: data.chunkCount }, (_, idx) =>
+          getDoc(doc(db, 'users', item.ownerUid, 'fileBlobs', item.blobId!, 'chunks', String(idx)))
+        );
+        const chunkSnaps = await Promise.all(chunkPromises);
+        const parts: string[] = [];
+        for (const cs of chunkSnaps) {
+          if (!cs.exists()) return null;
+          const chunkData = cs.data() as { data?: string };
+          if (!chunkData.data) return null;
+          parts.push(chunkData.data);
+        }
+        const assembled = parts.join('');
+        rawDataUrlCache.set(cacheKey, assembled);
+        return assembled;
+      }
+    } catch (err) {
+      console.warn(`Could not resolve blob at ${blobPath}:`, err);
+    }
+    return null;
   },
 
   // Lazily resolve downloadable/previewable URL for Cloud Storage OR Firestore blob items
@@ -584,18 +754,9 @@ export const vaultService = {
       const cached = resolvedUrlCache.get(cacheKey);
       if (cached) return cached;
 
-      const blobPath = `users/${item.ownerUid}/fileBlobs/${item.blobId}`;
-      try {
-        const snap = await getDoc(doc(db, 'users', item.ownerUid, 'fileBlobs', item.blobId));
-        if (snap.exists()) {
-          const data = snap.data() as { dataUrl?: string };
-          if (data.dataUrl) {
-            resolvedUrlCache.set(cacheKey, data.dataUrl);
-            return data.dataUrl;
-          }
-        }
-      } catch (err) {
-        console.warn(`Could not resolve blob at ${blobPath}:`, err);
+      const raw = await this.resolveRawDataUrl(item);
+      if (raw) {
+        return toDisplayUrl(cacheKey, raw);
       }
     }
 
@@ -704,21 +865,53 @@ export const vaultService = {
       const docRef = doc(db, 'shareLinks', shareId);
       await setDoc(docRef, shareRecord);
 
-      // Replicate Firestore-fallback attachment bytes into Master-gated share payload doc
+      // Replicate Firestore-fallback attachment bytes (single-doc or chunked) into Master-gated share payload
       if (item.storageBackend === 'firestore' && item.blobId) {
-        const dataUrl = await this.resolveFileUrl(item);
-        if (dataUrl && dataUrl.length <= MAX_FIRESTORE_DATAURL_CHARS) {
-          await setDoc(doc(db, 'shareLinks', shareId, 'payload', 'data'), {
-            id: 'data',
-            ownerUid: uid,
-            shareId,
-            fileName: sanitizeFileName(item.originalFileName || item.title).substring(0, 255) || 'file',
-            mimeType: (item.mimeType || 'application/octet-stream').substring(0, 128),
-            sizeBytes: item.sizeBytes || 0,
-            dataUrl,
-            createdAt: new Date().toISOString()
-          });
-          resolvedUrlCache.set(`share:${shareId}`, dataUrl);
+        const dataUrl = await this.resolveRawDataUrl(item);
+        if (dataUrl) {
+          const fileName = sanitizeFileName(item.originalFileName || item.title).substring(0, 255) || 'file';
+          const mimeType = (item.mimeType || 'application/octet-stream').substring(0, 128);
+          const createdAt = new Date().toISOString();
+
+          if ((item.sizeBytes || 0) <= MAX_FIRESTORE_BLOB_BYTES && dataUrl.length <= MAX_FIRESTORE_DATAURL_CHARS) {
+            await setDoc(doc(db, 'shareLinks', shareId, 'payload', 'data'), {
+              id: 'data',
+              ownerUid: uid,
+              shareId,
+              fileName,
+              mimeType,
+              sizeBytes: item.sizeBytes || 0,
+              dataUrl,
+              createdAt
+            });
+            toDisplayUrl(`share:${shareId}`, dataUrl);
+          } else {
+            const chunks = splitIntoChunks(dataUrl);
+            if (chunks.length <= MAX_FIRESTORE_CHUNKS) {
+              await setDoc(doc(db, 'shareLinks', shareId, 'payload', 'data'), {
+                id: 'data',
+                ownerUid: uid,
+                shareId,
+                fileName,
+                mimeType,
+                sizeBytes: item.sizeBytes || 0,
+                chunkCount: chunks.length,
+                createdAt
+              });
+              for (let i = 0; i < chunks.length; i++) {
+                const chunkId = String(i);
+                await setDoc(doc(db, 'shareLinks', shareId, 'chunks', chunkId), {
+                  id: chunkId,
+                  ownerUid: uid,
+                  shareId,
+                  index: i,
+                  data: chunks[i],
+                  createdAt
+                });
+              }
+              toDisplayUrl(`share:${shareId}`, dataUrl);
+            }
+          }
         }
       }
 
@@ -767,10 +960,23 @@ export const vaultService = {
       try {
         const payloadSnap = await getDoc(doc(db, 'shareLinks', share.id, 'payload', 'data'));
         if (payloadSnap.exists()) {
-          const payload = payloadSnap.data() as { dataUrl?: string };
+          const payload = payloadSnap.data() as { dataUrl?: string; chunkCount?: number };
           if (payload.dataUrl) {
-            resolvedUrlCache.set(cacheKey, payload.dataUrl);
-            return payload.dataUrl;
+            return toDisplayUrl(cacheKey, payload.dataUrl);
+          }
+          if (payload.chunkCount && payload.chunkCount > 0) {
+            const chunkPromises = Array.from({ length: payload.chunkCount }, (_, idx) =>
+              getDoc(doc(db, 'shareLinks', share.id, 'chunks', String(idx)))
+            );
+            const chunkSnaps = await Promise.all(chunkPromises);
+            const parts: string[] = [];
+            for (const cs of chunkSnaps) {
+              if (!cs.exists()) return null;
+              const cData = cs.data() as { data?: string };
+              if (!cData.data) return null;
+              parts.push(cData.data);
+            }
+            return toDisplayUrl(cacheKey, parts.join(''));
           }
         }
       } catch (e) {
@@ -837,10 +1043,25 @@ export const vaultService = {
     const path = `shareLinks/${shareId}`;
     try {
       try {
-        await deleteDoc(doc(db, 'shareLinks', shareId, 'payload', 'data'));
+        const payloadRef = doc(db, 'shareLinks', shareId, 'payload', 'data');
+        const payloadSnap = await getDoc(payloadRef);
+        if (payloadSnap.exists()) {
+          const data = payloadSnap.data() as { chunkCount?: number };
+          if (data.chunkCount && data.chunkCount > 0) {
+            for (let i = 0; i < data.chunkCount; i++) {
+              await deleteDoc(doc(db, 'shareLinks', shareId, 'chunks', String(i)));
+            }
+          }
+          await deleteDoc(payloadRef);
+        }
       } catch {}
       await deleteDoc(doc(db, 'shareLinks', shareId));
+      const cached = resolvedUrlCache.get(`share:${shareId}`);
+      if (cached?.startsWith('blob:')) {
+        URL.revokeObjectURL(cached);
+      }
       resolvedUrlCache.delete(`share:${shareId}`);
+      rawDataUrlCache.delete(`share:${shareId}`);
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, path);
     }

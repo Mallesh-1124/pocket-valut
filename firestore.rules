@@ -83,16 +83,31 @@ service cloud.firestore {
              (!('schemaVersion' in data) || (data.schemaVersion is number && data.schemaVersion >= 1 && data.schemaVersion <= 10));
     }
 
-    // Validation Blueprint: Private FileBlob (Spark free-tier fallback <= 700 KB binary)
+    // Validation Blueprint: Private FileBlob (single-doc <= 700 KB or chunked manifest up to 10 MiB)
     function isValidFileBlob(data, ownerId, blobId) {
-      return data.keys().hasAll(['id', 'ownerUid', 'fileName', 'mimeType', 'sizeBytes', 'dataUrl', 'createdAt']) &&
-             data.keys().hasOnly(['id', 'ownerUid', 'fileName', 'mimeType', 'sizeBytes', 'dataUrl', 'createdAt']) &&
+      return data.keys().hasAll(['id', 'ownerUid', 'fileName', 'mimeType', 'sizeBytes', 'createdAt']) &&
+             data.keys().hasOnly(['id', 'ownerUid', 'fileName', 'mimeType', 'sizeBytes', 'dataUrl', 'chunkCount', 'createdAt']) &&
              data.id == blobId && isValidId(data.id) &&
              data.ownerUid == ownerId && isValidId(data.ownerUid) &&
              data.fileName is string && data.fileName.size() > 0 && data.fileName.size() <= 255 &&
              data.mimeType is string && data.mimeType.size() > 0 && data.mimeType.size() <= 128 &&
-             data.sizeBytes is number && data.sizeBytes >= 0 && data.sizeBytes <= 716800 &&
-             data.dataUrl is string && data.dataUrl.size() > 0 && data.dataUrl.size() <= 980000 &&
+             data.sizeBytes is number && data.sizeBytes >= 0 && data.sizeBytes <= 10485760 &&
+             (
+               ('dataUrl' in data && !('chunkCount' in data) && data.sizeBytes <= 716800 && data.dataUrl is string && data.dataUrl.size() > 0 && data.dataUrl.size() <= 980000) ||
+               ('chunkCount' in data && !('dataUrl' in data) && data.chunkCount is number && data.chunkCount >= 1 && data.chunkCount <= 30)
+             ) &&
+             data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64;
+    }
+
+    // Validation Blueprint: FileBlobChunk
+    function isValidFileBlobChunk(data, ownerId, blobId, chunkId) {
+      return data.keys().hasAll(['id', 'ownerUid', 'blobId', 'index', 'data', 'createdAt']) &&
+             data.keys().hasOnly(['id', 'ownerUid', 'blobId', 'index', 'data', 'createdAt']) &&
+             data.id == chunkId && chunkId.matches('^[0-9]+$') && chunkId.size() <= 16 &&
+             data.ownerUid == ownerId && isValidId(data.ownerUid) &&
+             data.blobId == blobId && isValidId(data.blobId) &&
+             data.index is number && data.index >= 0 && data.index < 30 &&
+             data.data is string && data.data.size() > 0 && data.data.size() <= 650000 &&
              data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64;
     }
 
@@ -149,17 +164,32 @@ service cloud.firestore {
              (!('itemSnapshot' in data) || isValidShareSnapshot(data.itemSnapshot));
     }
 
-    // Validation Blueprint: SharePayload (shared attachment fallback)
+    // Validation Blueprint: SharePayload (single-doc or chunk manifest for shared attachments)
     function isValidSharePayload(data, ownerId, shareId) {
-      return data.keys().hasAll(['id', 'ownerUid', 'shareId', 'fileName', 'mimeType', 'sizeBytes', 'dataUrl', 'createdAt']) &&
-             data.keys().hasOnly(['id', 'ownerUid', 'shareId', 'fileName', 'mimeType', 'sizeBytes', 'dataUrl', 'createdAt']) &&
+      return data.keys().hasAll(['id', 'ownerUid', 'shareId', 'fileName', 'mimeType', 'sizeBytes', 'createdAt']) &&
+             data.keys().hasOnly(['id', 'ownerUid', 'shareId', 'fileName', 'mimeType', 'sizeBytes', 'dataUrl', 'chunkCount', 'createdAt']) &&
              data.id == 'data' &&
              data.ownerUid == ownerId && isValidId(data.ownerUid) &&
              data.shareId == shareId && isValidId(data.shareId) &&
              data.fileName is string && data.fileName.size() > 0 && data.fileName.size() <= 255 &&
              data.mimeType is string && data.mimeType.size() > 0 && data.mimeType.size() <= 128 &&
-             data.sizeBytes is number && data.sizeBytes >= 0 && data.sizeBytes <= 716800 &&
-             data.dataUrl is string && data.dataUrl.size() > 0 && data.dataUrl.size() <= 980000 &&
+             data.sizeBytes is number && data.sizeBytes >= 0 && data.sizeBytes <= 10485760 &&
+             (
+               ('dataUrl' in data && !('chunkCount' in data) && data.sizeBytes <= 716800 && data.dataUrl is string && data.dataUrl.size() > 0 && data.dataUrl.size() <= 980000) ||
+               ('chunkCount' in data && !('dataUrl' in data) && data.chunkCount is number && data.chunkCount >= 1 && data.chunkCount <= 30)
+             ) &&
+             data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64;
+    }
+
+    // Validation Blueprint: SharePayloadChunk
+    function isValidSharePayloadChunk(data, ownerId, shareId, chunkId) {
+      return data.keys().hasAll(['id', 'ownerUid', 'shareId', 'index', 'data', 'createdAt']) &&
+             data.keys().hasOnly(['id', 'ownerUid', 'shareId', 'index', 'data', 'createdAt']) &&
+             data.id == chunkId && chunkId.matches('^[0-9]+$') && chunkId.size() <= 16 &&
+             data.ownerUid == ownerId && isValidId(data.ownerUid) &&
+             data.shareId == shareId && isValidId(data.shareId) &&
+             data.index is number && data.index >= 0 && data.index < 30 &&
+             data.data is string && data.data.size() > 0 && data.data.size() <= 650000 &&
              data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64;
     }
 
@@ -199,13 +229,24 @@ service cloud.firestore {
         allow delete: if isOwner(userId) && isValidId(itemId);
       }
 
-      // Subcollection: Private Firestore File Blobs (<= 700 KB fallback)
+      // Subcollection: Private Firestore File Blobs (single-doc <= 700 KB or chunked up to 10 MiB)
       match /fileBlobs/{blobId} {
         allow get: if isOwner(userId) && isValidId(blobId);
         allow list: if isOwner(userId);
         allow create: if isOwner(userId) && isValidId(blobId) && isValidFileBlob(incoming(), userId, blobId);
         allow update: if false;
         allow delete: if isOwner(userId) && isValidId(blobId);
+
+        // Chunks subcollection (Master-gated by parent blob manifest)
+        match /chunks/{chunkId} {
+          allow get: if isOwner(userId) && isValidId(blobId) && isValidId(chunkId);
+          allow list: if isOwner(userId);
+          allow create: if isOwner(userId) && isValidId(blobId) && isValidId(chunkId) &&
+                           isValidFileBlobChunk(incoming(), userId, blobId, chunkId) &&
+                           exists(/databases/$(database)/documents/users/$(userId)/fileBlobs/$(blobId));
+          allow update: if false;
+          allow delete: if isOwner(userId) && isValidId(blobId) && isValidId(chunkId);
+        }
       }
 
       // Subcollection: Audit Activities
@@ -248,6 +289,21 @@ service cloud.firestore {
                          get(/databases/$(database)/documents/shareLinks/$(shareId)).data.ownerUid == request.auth.uid;
         allow update: if false;
         allow delete: if isSignedIn() && isValidId(shareId) && payloadId == 'data' &&
+                         get(/databases/$(database)/documents/shareLinks/$(shareId)).data.ownerUid == request.auth.uid;
+      }
+
+      // Companion Share Attachment Chunks (Master-gated by parent ShareLink state; fetched directly by index)
+      match /chunks/{chunkId} {
+        allow get: if isValidId(shareId) && isValidId(chunkId) && (
+          isShareActive(get(/databases/$(database)/documents/shareLinks/$(shareId)).data) ||
+          (isSignedIn() && get(/databases/$(database)/documents/shareLinks/$(shareId)).data.ownerUid == request.auth.uid)
+        );
+        allow list: if false;
+        allow create: if isSignedIn() && isValidId(shareId) && isValidId(chunkId) &&
+                         isValidSharePayloadChunk(incoming(), request.auth.uid, shareId, chunkId) &&
+                         get(/databases/$(database)/documents/shareLinks/$(shareId)).data.ownerUid == request.auth.uid;
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(shareId) && isValidId(chunkId) &&
                          get(/databases/$(database)/documents/shareLinks/$(shareId)).data.ownerUid == request.auth.uid;
       }
     }
