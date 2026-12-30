@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Save, Tag, Link as LinkIcon, FileText, Loader2, AlertCircle } from 'lucide-react';
+import { X, Save, Tag, Link as LinkIcon, FileText, Video, Loader2, AlertCircle } from 'lucide-react';
 import { VaultItem } from '../types';
 import { vaultService } from '../services/vaultService';
 
@@ -97,7 +97,13 @@ export const ItemEditModal: React.FC<ItemEditModalProps> = ({
         <div className="flex items-center justify-between border-b border-slate-800 px-5 sm:px-6 py-4 bg-[#0F172A] shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="p-2 rounded-lg bg-amber-500/15 border border-amber-400/30 text-amber-400 shrink-0">
-              {item.type === 'link' ? <LinkIcon className="w-4 h-4" /> : <FileText className="w-4 h-4" />}
+              {item.type === 'link' ? (
+                <LinkIcon className="w-4 h-4" />
+              ) : item.category === 'video' ? (
+                <Video className="w-4 h-4" />
+              ) : (
+                <FileText className="w-4 h-4" />
+              )}
             </div>
             <div className="min-w-0">
               <h3 className="text-sm font-semibold text-white">

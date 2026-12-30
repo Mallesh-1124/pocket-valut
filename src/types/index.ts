@@ -1,5 +1,5 @@
 export type ItemType = 'note' | 'file' | 'link';
-export type ItemCategory = 'note' | 'document' | 'image' | 'link';
+export type ItemCategory = 'note' | 'document' | 'image' | 'video' | 'link';
 export type StorageBackend = 'storage' | 'firestore' | 'local';
 
 export interface VaultItem {
@@ -83,6 +83,7 @@ export type NavSection =
   | 'all' 
   | 'notes' 
   | 'images' 
+  | 'videos' 
   | 'documents' 
   | 'links' 
   | 'favorites' 
@@ -104,5 +105,6 @@ export interface StorageUsage {
   notesCount: number;
   documentsCount: number;
   imagesCount: number;
+  videosCount: number;
   linksCount: number;
 }

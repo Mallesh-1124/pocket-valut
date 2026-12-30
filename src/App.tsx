@@ -31,6 +31,7 @@ import {
 import {
   vaultService,
   detectCategory,
+  validateFileToUpload,
   calculateItemBytes,
   checkStorageQuota,
   formatStorageBytes,
@@ -230,6 +231,7 @@ function MainVaultApp() {
     let notes = 0;
     let docs = 0;
     let images = 0;
+    let videos = 0;
     let links = 0;
     let trashedCount = 0;
 
@@ -244,6 +246,7 @@ function MainVaultApp() {
       if (item.category === 'note') notes++;
       else if (item.category === 'document') docs++;
       else if (item.category === 'image') images++;
+      else if (item.category === 'video') videos++;
       else if (item.category === 'link') links++;
     });
 
@@ -258,11 +261,12 @@ function MainVaultApp() {
       availableBytes,
       maxBytes,
       maxFileSizeBytes: MAX_FILE_SIZE_BYTES,
-      itemCount: notes + docs + images + links,
+      itemCount: notes + docs + images + videos + links,
       trashedCount,
       notesCount: notes,
       documentsCount: docs,
       imagesCount: images,
+      videosCount: videos,
       linksCount: links
     };
   }, [items, userId]);
@@ -301,6 +305,7 @@ function MainVaultApp() {
           if (currentSection === 'notes' && item.category !== 'note') return false;
           if (currentSection === 'documents' && item.category !== 'document') return false;
           if (currentSection === 'images' && item.category !== 'image') return false;
+          if (currentSection === 'videos' && item.category !== 'video') return false;
           if (currentSection === 'links' && item.category !== 'link') return false;
           if (currentSection === 'favorites' && !item.isFavorite) return false;
           if (currentSection === 'pinned' && !item.isPinned) return false;
@@ -503,43 +508,70 @@ function MainVaultApp() {
     }
   };
 
-  // Drag-and-drop global ingestion handler
-  const handleGlobalDrop = async (file: File) => {
-    const quotaCheck = checkStorageQuota(storageUsage.usedBytes, file.size, storageUsage.maxBytes);
-    if (!quotaCheck.allowed) {
-      showToast(quotaCheck.error || 'Vault storage quota exceeded', 'error');
-      return;
+  // Drag-and-drop global multi-file ingestion handler
+  const handleGlobalDrop = async (droppedFiles: File[]) => {
+    if (!droppedFiles.length) return;
+
+    let runningUsedBytes = storageUsage.usedBytes;
+    let succeededCount = 0;
+    const errors: string[] = [];
+
+    for (const file of droppedFiles) {
+      const validation = validateFileToUpload(file);
+      if (!validation.valid) {
+        errors.push(`${file.name}: ${validation.error || 'Invalid file'}`);
+        continue;
+      }
+
+      const quotaCheck = checkStorageQuota(runningUsedBytes, file.size, storageUsage.maxBytes);
+      if (!quotaCheck.allowed) {
+        errors.push(`${file.name}: Not enough vault storage`);
+        continue;
+      }
+
+      try {
+        const res = await vaultService.uploadFile(userId, file);
+        const cat = detectCategory(file.type, file.name);
+        const newItem: VaultItem = {
+          id: `item_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+          ownerUid: userId,
+          type: 'file',
+          category: cat,
+          title: file.name.substring(0, 200),
+          originalFileName: file.name,
+          mimeType: file.type || 'application/octet-stream',
+          sizeBytes: file.size,
+          storagePath: res.storagePath,
+          downloadUrl: res.downloadUrl,
+          storageBackend: res.storageBackend,
+          ...(res.blobId ? { blobId: res.blobId } : {}),
+          tags: ['uploaded', cat],
+          isFavorite: false,
+          isPinned: false,
+          trashedAt: null,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          schemaVersion: 1
+        };
+        await vaultService.saveItem(newItem);
+        handleItemAdded(newItem);
+        runningUsedBytes += file.size;
+        succeededCount++;
+      } catch (e: unknown) {
+        errors.push(`${file.name}: ${e instanceof Error ? e.message : 'Upload failed'}`);
+      }
     }
 
-    try {
-      const res = await vaultService.uploadFile(userId, file);
-      const cat = detectCategory(file.type, file.name);
-      const newItem: VaultItem = {
-        id: `item_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-        ownerUid: userId,
-        type: 'file',
-        category: cat,
-        title: file.name.substring(0, 200),
-        originalFileName: file.name,
-        mimeType: file.type || 'application/octet-stream',
-        sizeBytes: file.size,
-        storagePath: res.storagePath,
-        downloadUrl: res.downloadUrl,
-        storageBackend: res.storageBackend,
-        ...(res.blobId ? { blobId: res.blobId } : {}),
-        tags: ['uploaded', cat],
-        isFavorite: false,
-        isPinned: false,
-        trashedAt: null,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        schemaVersion: 1
-      };
-      await vaultService.saveItem(newItem);
-      handleItemAdded(newItem);
-      showToast(`Saved "${file.name}" to PocketVault`);
-    } catch (e: unknown) {
-      showToast(e instanceof Error ? e.message : 'Upload failed', 'error');
+    if (succeededCount > 0 && errors.length === 0) {
+      showToast(
+        droppedFiles.length === 1
+          ? `Saved "${droppedFiles[0].name}" to PocketVault`
+          : `Uploaded ${succeededCount} files to PocketVault`
+      );
+    } else if (succeededCount > 0 && errors.length > 0) {
+      showToast(`Uploaded ${succeededCount} of ${droppedFiles.length} files. ${errors[0]}`, 'error');
+    } else if (errors.length > 0) {
+      showToast(errors[0], 'error');
     }
   };
 
@@ -550,7 +582,7 @@ function MainVaultApp() {
 
   return (
     <div className="min-h-[100dvh] w-full max-w-full overflow-x-clip bg-[#EEF2F7] text-slate-900 flex flex-col">
-      <DropZoneOverlay onFileDrop={handleGlobalDrop} />
+      <DropZoneOverlay onFilesDrop={handleGlobalDrop} />
 
       <Navbar
         searchQuery={searchQuery}
@@ -652,6 +684,7 @@ function MainVaultApp() {
                 {currentSection === 'notes' && 'Text & Markdown Notes'}
                 {currentSection === 'documents' && 'Documents & Sheets'}
                 {currentSection === 'images' && 'Image Locker'}
+                {currentSection === 'videos' && 'Video Locker'}
                 {currentSection === 'links' && 'Saved Web Links'}
                 {currentSection === 'favorites' && 'Favorite Items'}
                 {currentSection === 'pinned' && 'Pinned Items'}
@@ -788,7 +821,7 @@ function MainVaultApp() {
                     ? `No vault items match "${searchQuery}". Try clearing filters.`
                     : currentSection === 'trash'
                     ? 'Recently Deleted is empty.'
-                    : 'Store documents, markdown notes, code snippets, bookmarks, or images inside your private locker.'}
+                    : 'Store documents, markdown notes, code snippets, bookmarks, images, or videos inside your private locker.'}
                 </p>
               </div>
 

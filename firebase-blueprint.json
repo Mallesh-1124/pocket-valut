@@ -49,7 +49,7 @@
     },
     "VaultItem": {
       "title": "VaultItem",
-      "description": "An item stored in the personal locker (note, file, image, or link)",
+      "description": "An item stored in the personal locker (note, file, image, video, or link)",
       "type": "object",
       "properties": {
         "id": {
@@ -71,7 +71,7 @@
         },
         "category": {
           "type": "string",
-          "enum": ["note", "document", "image", "link"],
+          "enum": ["note", "document", "image", "video", "link"],
           "description": "Categorized item group for quick filtering"
         },
         "title": {

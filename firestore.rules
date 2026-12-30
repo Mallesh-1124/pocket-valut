@@ -59,7 +59,7 @@ service cloud.firestore {
              data.id == itemId && isValidId(data.id) &&
              data.ownerUid == ownerId && isValidId(data.ownerUid) &&
              data.type in ['note', 'file', 'link'] &&
-             (!('category' in data) || data.category in ['note', 'document', 'image', 'link']) &&
+             (!('category' in data) || data.category in ['note', 'document', 'image', 'video', 'link']) &&
              data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
              (!('content' in data) || (data.content is string && data.content.size() <= 100000)) &&
              (!('url' in data) || (data.url is string && data.url.size() <= 2000)) &&
@@ -118,7 +118,7 @@ service cloud.firestore {
              ]) &&
              (!('title' in snap) || (snap.title is string && snap.title.size() <= 200)) &&
              (!('type' in snap) || snap.type in ['note', 'file', 'link']) &&
-             (!('category' in snap) || snap.category in ['note', 'document', 'image', 'link']) &&
+             (!('category' in snap) || snap.category in ['note', 'document', 'image', 'video', 'link']) &&
              (!('content' in snap) || (snap.content is string && snap.content.size() <= 100000)) &&
              (!('url' in snap) || (snap.url is string && snap.url.size() <= 2000)) &&
              (!('downloadUrl' in snap) || (snap.downloadUrl is string && snap.downloadUrl.size() <= 2000)) &&

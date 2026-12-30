@@ -3,6 +3,7 @@ import {
   FileText,
   FileSpreadsheet,
   Image as ImageIcon,
+  Video,
   Link as LinkIcon,
   Star,
   Pin,
@@ -55,6 +56,8 @@ export const ItemListItem: React.FC<ItemListItemProps> = ({
     switch (item.category) {
       case 'image':
         return <ImageIcon className="w-4 h-4 text-emerald-600 shrink-0" />;
+      case 'video':
+        return <Video className="w-4 h-4 text-indigo-600 shrink-0" />;
       case 'document':
         return <FileSpreadsheet className="w-4 h-4 text-blue-600 shrink-0" />;
       case 'link':

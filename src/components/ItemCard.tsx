@@ -3,6 +3,8 @@ import {
   FileText,
   FileSpreadsheet,
   Image as ImageIcon,
+  Video,
+  Play,
   Link as LinkIcon,
   Star,
   Pin,
@@ -99,6 +101,8 @@ export const ItemCard: React.FC<ItemCardProps> = ({
     switch (item.category) {
       case 'image':
         return <ImageIcon className="w-4 h-4 text-emerald-600" />;
+      case 'video':
+        return <Video className="w-4 h-4 text-indigo-600" />;
       case 'document':
         return <FileSpreadsheet className="w-4 h-4 text-blue-600" />;
       case 'link':
@@ -224,6 +228,21 @@ export const ItemCard: React.FC<ItemCardProps> = ({
                 (e.target as HTMLElement).style.display = 'none';
               }}
             />
+          </div>
+        )}
+
+        {item.category === 'video' && (
+          <div className="mt-2.5 h-28 w-full rounded-lg overflow-hidden bg-[#0F172A] border border-slate-700/80 flex flex-col items-center justify-center gap-2 relative">
+            <div className="w-10 h-10 rounded-full bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-amber-400 group-hover:scale-105 group-hover:bg-amber-500/30 transition-all">
+              <Play className="w-4 h-4 fill-amber-400 ml-0.5" />
+            </div>
+            <span className="text-[10px] font-mono uppercase tracking-wider text-slate-300 font-semibold">
+              {((item.originalFileName?.split('.').pop() || item.mimeType?.split('/')[1] || 'video')
+                .replace(/[^a-zA-Z0-9]/g, '')
+                .toUpperCase()
+                .slice(0, 6) || 'VIDEO')}{' '}
+              VIDEO
+            </span>
           </div>
         )}
       </div>

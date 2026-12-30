@@ -10,7 +10,10 @@ import {
   CheckCircle2,
   Tag,
   Loader2,
-  HardDrive
+  HardDrive,
+  Image as ImageIcon,
+  Video,
+  FileSpreadsheet
 } from 'lucide-react';
 import { VaultItem, StorageUsage } from '../types';
 import {
@@ -63,9 +66,15 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   const [linkTitle, setLinkTitle] = useState('');
   const [linkDesc, setLinkDesc] = useState('');
 
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [fileTitle, setFileTitle] = useState('');
-  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadStatus, setUploadStatus] = useState<{
+    currentIndex: number;
+    total: number;
+    fileName: string;
+    filePercent: number;
+    overallPercent: number;
+  } | null>(null);
   const [isDraggingInModal, setIsDraggingInModal] = useState(false);
 
   const [tagsInput, setTagsInput] = useState('');
@@ -84,41 +93,100 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
       .slice(0, 15);
   };
 
-  const acceptIncomingFile = (file: File) => {
-    const validation = validateFileToUpload(file);
-    if (!validation.valid) {
-      setErrorMsg(validation.error || 'Invalid file');
-      return;
-    }
-    const quota = checkStorageQuota(storageUsage.usedBytes, file.size, storageUsage.maxBytes);
-    if (!quota.allowed) {
-      setErrorMsg(quota.error || 'Not enough vault storage');
-      return;
-    }
-    setSelectedFile(file);
-    setFileTitle(file.name);
-    setErrorMsg(null);
+  const getFileKey = (file: File) => `${file.name}:${file.size}:${file.lastModified}`;
+
+  const renderQueuedFileIcon = (file: File) => {
+    const cat = detectCategory(file.type, file.name);
+    if (cat === 'image') return <ImageIcon className="w-4 h-4 text-emerald-600 shrink-0" />;
+    if (cat === 'video') return <Video className="w-4 h-4 text-indigo-600 shrink-0" />;
+    return <FileSpreadsheet className="w-4 h-4 text-blue-600 shrink-0" />;
   };
 
-  const clearSelectedFile = () => {
-    setSelectedFile(null);
+  const acceptIncomingFiles = (incomingList: File[]) => {
+    if (!incomingList.length) return;
+    const existingKeys = new Set(selectedFiles.map(getFileKey));
+    let runningUsedBytes =
+      storageUsage.usedBytes + selectedFiles.reduce((sum, f) => sum + f.size, 0);
+
+    const accepted: File[] = [];
+    const rejectedMessages: string[] = [];
+
+    for (const file of incomingList) {
+      const key = getFileKey(file);
+      if (existingKeys.has(key)) continue;
+
+      const validation = validateFileToUpload(file);
+      if (!validation.valid) {
+        rejectedMessages.push(`${file.name}: ${validation.error || 'Invalid file'}`);
+        continue;
+      }
+
+      const quota = checkStorageQuota(runningUsedBytes, file.size, storageUsage.maxBytes);
+      if (!quota.allowed) {
+        rejectedMessages.push(`${file.name}: exceeds remaining account storage`);
+        continue;
+      }
+
+      existingKeys.add(key);
+      runningUsedBytes += file.size;
+      accepted.push(file);
+    }
+
+    if (accepted.length > 0) {
+      const nextFiles = [...selectedFiles, ...accepted];
+      setSelectedFiles(nextFiles);
+      if (nextFiles.length === 1) {
+        setFileTitle(nextFiles[0].name);
+      } else {
+        setFileTitle('');
+      }
+    }
+
+    if (rejectedMessages.length > 0) {
+      setErrorMsg(
+        rejectedMessages.length === 1
+          ? rejectedMessages[0]
+          : `Skipped ${rejectedMessages.length} file(s): ${rejectedMessages[0]}`
+      );
+    } else {
+      setErrorMsg(null);
+    }
+  };
+
+  const removeSelectedFile = (index: number) => {
+    const nextFiles = selectedFiles.filter((_, idx) => idx !== index);
+    setSelectedFiles(nextFiles);
+    if (nextFiles.length === 1) {
+      setFileTitle(nextFiles[0].name);
+    } else {
+      setFileTitle('');
+    }
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  const clearSelectedFiles = () => {
+    setSelectedFiles([]);
     setFileTitle('');
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
   };
 
+  const totalSelectedBytes = selectedFiles.reduce((sum, f) => sum + f.size, 0);
+
   const handleSmartSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     const trimmed = smartInput.trim();
 
-    if (!trimmed && !selectedFile) {
-      setErrorMsg('Please enter text, a URL, or select a file.');
+    if (!trimmed && selectedFiles.length === 0) {
+      setErrorMsg('Please enter text, a URL, or select one or more files.');
       return;
     }
 
-    if (selectedFile) {
+    if (selectedFiles.length > 0) {
       await handleFileUploadSubmit();
       return;
     }
@@ -285,76 +353,124 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   };
 
   const handleFileUploadSubmit = async () => {
-    if (!selectedFile) {
-      setErrorMsg('Please select a file to upload.');
-      return;
-    }
-
-    const validation = validateFileToUpload(selectedFile);
-    if (!validation.valid) {
-      setErrorMsg(validation.error || 'Invalid file');
-      return;
-    }
-
-    const quota = checkStorageQuota(storageUsage.usedBytes, selectedFile.size, storageUsage.maxBytes);
-    if (!quota.allowed) {
-      setErrorMsg(quota.error || 'Not enough vault storage');
+    if (selectedFiles.length === 0) {
+      setErrorMsg('Please select at least one file to upload.');
       return;
     }
 
     setIsSubmitting(true);
     setErrorMsg(null);
+
+    const total = selectedFiles.length;
+    let runningUsedBytes = storageUsage.usedBytes;
+    const failedFiles: File[] = [];
+    const failedReasons: string[] = [];
+    let succeededCount = 0;
+
     try {
-      const result = await vaultService.uploadFile(userId, selectedFile, (pct) => {
-        setUploadProgress(pct);
-      });
+      for (let i = 0; i < total; i++) {
+        const file = selectedFiles[i];
+        const validation = validateFileToUpload(file);
+        if (!validation.valid) {
+          failedFiles.push(file);
+          failedReasons.push(`${file.name}: ${validation.error || 'Invalid file'}`);
+          continue;
+        }
 
-      const cat = detectCategory(selectedFile.type, selectedFile.name);
-      const newItem: VaultItem = {
-        id: `item_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-        ownerUid: userId,
-        type: 'file',
-        category: cat,
-        title: (fileTitle.trim() || selectedFile.name).substring(0, 200),
-        originalFileName: selectedFile.name,
-        mimeType: selectedFile.type || 'application/octet-stream',
-        sizeBytes: selectedFile.size,
-        storagePath: result.storagePath,
-        downloadUrl: result.downloadUrl,
-        storageBackend: result.storageBackend,
-        ...(result.blobId ? { blobId: result.blobId } : {}),
-        tags: handleTags(tagsInput),
-        isFavorite: false,
-        isPinned: false,
-        trashedAt: null,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        schemaVersion: 1
-      };
+        const quota = checkStorageQuota(runningUsedBytes, file.size, storageUsage.maxBytes);
+        if (!quota.allowed) {
+          failedFiles.push(file);
+          failedReasons.push(`${file.name}: not enough vault storage`);
+          continue;
+        }
 
-      const saved = await vaultService.saveItem(newItem);
-      onItemAdded(saved);
-      handleClose();
-    } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to upload file');
+        setUploadStatus({
+          currentIndex: i + 1,
+          total,
+          fileName: file.name,
+          filePercent: 0,
+          overallPercent: Math.round((i / total) * 100)
+        });
+
+        try {
+          const result = await vaultService.uploadFile(userId, file, (pct) => {
+            setUploadStatus({
+              currentIndex: i + 1,
+              total,
+              fileName: file.name,
+              filePercent: pct,
+              overallPercent: Math.round(((i + pct / 100) / total) * 100)
+            });
+          });
+
+          const cat = detectCategory(file.type, file.name);
+          const customTitle = total === 1 && fileTitle.trim() ? fileTitle.trim() : file.name;
+          const newItem: VaultItem = {
+            id: `item_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+            ownerUid: userId,
+            type: 'file',
+            category: cat,
+            title: customTitle.substring(0, 200),
+            originalFileName: file.name,
+            mimeType: file.type || 'application/octet-stream',
+            sizeBytes: file.size,
+            storagePath: result.storagePath,
+            downloadUrl: result.downloadUrl,
+            storageBackend: result.storageBackend,
+            ...(result.blobId ? { blobId: result.blobId } : {}),
+            tags: handleTags(tagsInput),
+            isFavorite: false,
+            isPinned: false,
+            trashedAt: null,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            schemaVersion: 1
+          };
+
+          const saved = await vaultService.saveItem(newItem);
+          onItemAdded(saved);
+          runningUsedBytes += file.size;
+          succeededCount++;
+        } catch (err: unknown) {
+          failedFiles.push(file);
+          failedReasons.push(`${file.name}: ${err instanceof Error ? err.message : 'Upload failed'}`);
+        }
+      }
+
+      if (failedFiles.length === 0) {
+        handleClose();
+      } else {
+        setSelectedFiles(failedFiles);
+        if (failedFiles.length === 1) {
+          setFileTitle(failedFiles[0].name);
+        } else {
+          setFileTitle('');
+        }
+        const prefix =
+          succeededCount > 0
+            ? `Uploaded ${succeededCount} of ${total} files. Failed (${failedFiles.length}): `
+            : '';
+        setErrorMsg(`${prefix}${failedReasons[0]}`);
+      }
     } finally {
       setIsSubmitting(false);
-      setUploadProgress(null);
+      setUploadStatus(null);
     }
   };
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      acceptIncomingFile(e.target.files[0]);
+    if (e.target.files && e.target.files.length > 0) {
+      acceptIncomingFiles(Array.from(e.target.files));
     }
+    e.target.value = '';
   };
 
   const handleDropInsideModal = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
     setIsDraggingInModal(false);
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      acceptIncomingFile(e.dataTransfer.files[0]);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      acceptIncomingFiles(Array.from(e.dataTransfer.files));
     }
   };
 
@@ -376,10 +492,10 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     setLinkUrl('');
     setLinkTitle('');
     setLinkDesc('');
-    clearSelectedFile();
+    clearSelectedFiles();
     setTagsInput('');
     setErrorMsg(null);
-    setUploadProgress(null);
+    setUploadStatus(null);
     onClose();
   };
 
@@ -493,25 +609,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
               />
             </div>
 
-            {selectedFile ? (
-              <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-[#F8FAFC] p-3">
-                <div className="flex items-center gap-2.5 truncate">
-                  <UploadCloud className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span className="text-xs font-medium text-slate-900 truncate">{selectedFile.name}</span>
-                  <span className="text-[10px] font-mono text-slate-500 tabular-nums shrink-0">
-                    ({formatStorageBytes(selectedFile.size)})
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={clearSelectedFile}
-                  className="text-slate-400 hover:text-rose-600 p-1.5"
-                  aria-label="Remove selected file"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ) : (
+            <div className="space-y-2.5">
               <div
                 onClick={() => fileInputRef.current?.click()}
                 onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setIsDraggingInModal(true); }}
@@ -526,14 +624,58 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 <input
                   ref={fileInputRef}
                   type="file"
+                  multiple
                   onChange={handleFileSelect}
                   className="hidden"
                 />
                 <p className="text-xs text-slate-600">
-                  Drop a file or <span className="text-blue-700 font-semibold">browse device</span> (Max 25 MB/file)
+                  Drop files or <span className="text-blue-700 font-semibold">browse device</span> (Multiple files · Max 25 MB/file)
                 </p>
               </div>
-            )}
+
+              {selectedFiles.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] font-mono text-slate-600">
+                    <span className="tabular-nums">
+                      {selectedFiles.length} file{selectedFiles.length === 1 ? '' : 's'} queued · {formatStorageBytes(totalSelectedBytes)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={clearSelectedFiles}
+                      disabled={isSubmitting}
+                      className="text-rose-600 hover:text-rose-700 font-sans font-medium disabled:opacity-40"
+                    >
+                      Clear all
+                    </button>
+                  </div>
+                  <div className="max-h-36 overflow-y-auto space-y-1.5 pr-0.5">
+                    {selectedFiles.map((file, idx) => (
+                      <div
+                        key={getFileKey(file)}
+                        className="flex items-center justify-between rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 py-2 gap-2"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          {renderQueuedFileIcon(file)}
+                          <span className="text-xs font-medium text-slate-900 truncate">{file.name}</span>
+                          <span className="text-[10px] font-mono text-slate-500 tabular-nums shrink-0">
+                            ({formatStorageBytes(file.size)})
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeSelectedFile(idx)}
+                          disabled={isSubmitting}
+                          className="text-slate-400 hover:text-rose-600 p-1 disabled:opacity-40 shrink-0"
+                          aria-label={`Remove ${file.name}`}
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
 
             <div>
               <label className="text-[11px] font-medium text-slate-600 flex items-center gap-1 mb-1">
@@ -549,16 +691,18 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
               />
             </div>
 
-            {uploadProgress !== null && (
-              <div className="space-y-1">
-                <div className="flex justify-between text-[11px] text-slate-600">
-                  <span>Uploading to Vault...</span>
-                  <span className="font-mono tabular-nums">{uploadProgress}%</span>
+            {uploadStatus && (
+              <div className="space-y-1.5">
+                <div className="flex justify-between gap-2 text-[11px] text-slate-600">
+                  <span className="truncate">
+                    Uploading {uploadStatus.currentIndex} of {uploadStatus.total}: {uploadStatus.fileName}
+                  </span>
+                  <span className="font-mono tabular-nums shrink-0">{uploadStatus.overallPercent}%</span>
                 </div>
                 <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
                   <div
                     className="h-full bg-blue-600 transition-all duration-200"
-                    style={{ width: `${uploadProgress}%` }}
+                    style={{ width: `${uploadStatus.overallPercent}%` }}
                   />
                 </div>
               </div>
@@ -660,14 +804,14 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
           <div className="p-4 sm:p-5 space-y-4">
             <div>
               <label className="text-xs font-semibold text-slate-700 block mb-1">
-                Select Document or Image
+                Select Documents, Images, or Videos
               </label>
               <div
                 onClick={() => fileInputRef.current?.click()}
                 onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setIsDraggingInModal(true); }}
                 onDragLeave={() => setIsDraggingInModal(false)}
                 onDrop={handleDropInsideModal}
-                className={`cursor-pointer border-2 border-dashed rounded-xl p-6 text-center transition-all ${
+                className={`cursor-pointer border-2 border-dashed rounded-xl p-5 sm:p-6 text-center transition-all ${
                   isDraggingInModal
                     ? 'border-blue-500 bg-blue-50'
                     : 'border-slate-300 hover:border-blue-400 bg-[#F8FAFC] hover:bg-slate-50'
@@ -676,20 +820,66 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 <input
                   ref={fileInputRef}
                   type="file"
+                  multiple
                   onChange={handleFileSelect}
                   className="hidden"
                 />
                 <UploadCloud className="w-8 h-8 text-blue-600 mx-auto mb-2" />
-                <p className="text-xs font-medium text-slate-800 break-all">
-                  {selectedFile ? `${selectedFile.name} (${formatStorageBytes(selectedFile.size)})` : 'Tap to choose file or drag and drop'}
+                <p className="text-xs font-medium text-slate-800">
+                  {selectedFiles.length > 0
+                    ? `Tap to add more files (${selectedFiles.length} selected)`
+                    : 'Tap to choose one or multiple files, or drag and drop'}
                 </p>
                 <p className="text-[11px] text-slate-500 mt-1">
-                  PDF, DOCX, XLSX, TXT, CSV, JPEG, PNG, WebP (Max 25 MB/file)
+                  PDF, DOCX, XLSX, TXT, CSV, JPEG, PNG, WebP, MP4, WebM, MOV, AVI, MKV (Max 25 MB/file)
                 </p>
               </div>
             </div>
 
-            {selectedFile && (
+            {selectedFiles.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-mono text-slate-600">
+                  <span className="tabular-nums">
+                    {selectedFiles.length} file{selectedFiles.length === 1 ? '' : 's'} · {formatStorageBytes(totalSelectedBytes)} total
+                  </span>
+                  <button
+                    type="button"
+                    onClick={clearSelectedFiles}
+                    disabled={isSubmitting}
+                    className="text-rose-600 hover:text-rose-700 font-sans font-medium disabled:opacity-40"
+                  >
+                    Clear all
+                  </button>
+                </div>
+                <div className="max-h-40 overflow-y-auto space-y-1.5 pr-0.5">
+                  {selectedFiles.map((file, idx) => (
+                    <div
+                      key={getFileKey(file)}
+                      className="flex items-center justify-between rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 py-2 gap-2"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        {renderQueuedFileIcon(file)}
+                        <span className="text-xs font-medium text-slate-900 truncate">{file.name}</span>
+                        <span className="text-[10px] font-mono text-slate-500 tabular-nums shrink-0">
+                          {formatStorageBytes(file.size)}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => removeSelectedFile(idx)}
+                        disabled={isSubmitting}
+                        className="text-slate-400 hover:text-rose-600 p-1 disabled:opacity-40 shrink-0"
+                        aria-label={`Remove ${file.name}`}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {selectedFiles.length === 1 && (
               <div>
                 <label className="text-xs font-semibold text-slate-700 block mb-1">
                   Display Title (Optional)
@@ -698,7 +888,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                   type="text"
                   value={fileTitle}
                   onChange={(e) => setFileTitle(e.target.value)}
-                  placeholder={selectedFile.name}
+                  placeholder={selectedFiles[0].name}
                   className="w-full rounded-lg border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none"
                 />
               </div>
@@ -707,27 +897,29 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
             <div>
               <label className="text-[11px] font-medium text-slate-600 flex items-center gap-1 mb-1">
                 <Tag className="w-3 h-3" />
-                <span>Tags</span>
+                <span>Tags (applied to all uploaded files)</span>
               </label>
               <input
                 type="text"
                 value={tagsInput}
                 onChange={(e) => setTagsInput(e.target.value)}
-                placeholder="invoices, photos, manuals"
+                placeholder="invoices, photos, videos, manuals"
                 className="w-full rounded-lg border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none"
               />
             </div>
 
-            {uploadProgress !== null && (
-              <div className="space-y-1">
-                <div className="flex justify-between text-[11px] text-slate-600">
-                  <span>Uploading...</span>
-                  <span className="font-mono tabular-nums">{uploadProgress}%</span>
+            {uploadStatus && (
+              <div className="space-y-1.5">
+                <div className="flex justify-between gap-2 text-[11px] text-slate-600">
+                  <span className="truncate">
+                    Uploading {uploadStatus.currentIndex} of {uploadStatus.total}: {uploadStatus.fileName}
+                  </span>
+                  <span className="font-mono tabular-nums shrink-0">{uploadStatus.overallPercent}%</span>
                 </div>
                 <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
                   <div
                     className="h-full bg-emerald-600 transition-all duration-200"
-                    style={{ width: `${uploadProgress}%` }}
+                    style={{ width: `${uploadStatus.overallPercent}%` }}
                   />
                 </div>
               </div>
@@ -744,10 +936,14 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
               <button
                 type="button"
                 onClick={handleFileUploadSubmit}
-                disabled={isSubmitting || !selectedFile}
+                disabled={isSubmitting || selectedFiles.length === 0}
                 className="rounded-lg bg-[#0F172A] px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 min-h-[40px]"
               >
-                {isSubmitting ? 'Uploading...' : 'Upload File'}
+                {isSubmitting
+                  ? `Uploading${uploadStatus ? ` ${uploadStatus.currentIndex}/${uploadStatus.total}` : '...'}`
+                  : selectedFiles.length > 1
+                  ? `Upload ${selectedFiles.length} Files`
+                  : 'Upload File'}
               </button>
             </div>
           </div>

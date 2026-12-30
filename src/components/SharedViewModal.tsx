@@ -178,6 +178,20 @@ export const SharedViewModal: React.FC<SharedViewModalProps> = ({
                 </div>
               )}
 
+              {item.category === 'video' && resolvedFileUrl && (
+                <div className="rounded-xl overflow-hidden bg-[#0F172A] border border-slate-300 p-2 flex justify-center">
+                  <video
+                    src={resolvedFileUrl}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    className="max-h-80 max-w-full rounded-lg bg-black"
+                  >
+                    Your browser does not support video playback.
+                  </video>
+                </div>
+              )}
+
               {item.type === 'link' && item.url && (
                 <div className="p-4 rounded-xl border border-slate-200 bg-[#F8FAFC] text-center space-y-3">
                   <p className="text-xs font-mono text-blue-700 break-all">{item.url}</p>
@@ -195,7 +209,7 @@ export const SharedViewModal: React.FC<SharedViewModalProps> = ({
                 </div>
               )}
 
-              {item.type === 'file' && item.category !== 'image' && (
+              {item.type === 'file' && item.category !== 'image' && !(item.category === 'video' && resolvedFileUrl) && (
                 <div className="p-4 rounded-xl border border-slate-200 bg-[#F8FAFC] text-center space-y-2">
                   <FileText className="w-8 h-8 text-blue-600 mx-auto" />
                   <p className="text-xs font-mono text-slate-700 break-all">{item.originalFileName || item.title}</p>

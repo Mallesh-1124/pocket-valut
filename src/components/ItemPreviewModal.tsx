@@ -246,6 +246,22 @@ export const ItemPreviewModal: React.FC<ItemPreviewModalProps> = ({
             </div>
           )}
 
+          {!resolvingFile && item.category === 'video' && resolvedUrl && (
+            <div className="flex flex-col items-center justify-center space-y-3">
+              <div className="w-full flex items-center justify-center rounded-xl overflow-hidden bg-[#0F172A] border border-slate-300 p-2">
+                <video
+                  src={resolvedUrl}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  className="max-h-[55vh] max-w-full rounded-lg bg-black"
+                >
+                  Your browser does not support video playback. Use the Download button to save this video.
+                </video>
+              </div>
+            </div>
+          )}
+
           {!resolvingFile && item.mimeType?.includes('pdf') && resolvedUrl && (
             <div className="space-y-3">
               <div className="flex items-center justify-between text-xs text-slate-600">
@@ -304,7 +320,7 @@ export const ItemPreviewModal: React.FC<ItemPreviewModalProps> = ({
             </div>
           )}
 
-          {!resolvingFile && item.type === 'file' && !(item.mimeType?.includes('pdf') && resolvedUrl) && item.category !== 'image' && (
+          {!resolvingFile && item.type === 'file' && !(item.mimeType?.includes('pdf') && resolvedUrl) && item.category !== 'image' && !(item.category === 'video' && resolvedUrl) && (
             <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 sm:p-6 text-center shadow-xs">
               <div className="w-12 h-12 mx-auto rounded-full bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600">
                 <FileText className="w-6 h-6" />

@@ -10,6 +10,7 @@ import {
   ShieldOff,
   FileText,
   Image as ImageIcon,
+  Video,
   Link as LinkIcon,
   FileSpreadsheet
 } from 'lucide-react';
@@ -49,6 +50,8 @@ export const SharedLinksView: React.FC<SharedLinksViewProps> = ({
     switch (category) {
       case 'image':
         return <ImageIcon className="w-4 h-4 text-emerald-600 shrink-0" />;
+      case 'video':
+        return <Video className="w-4 h-4 text-indigo-600 shrink-0" />;
       case 'document':
         return <FileSpreadsheet className="w-4 h-4 text-blue-600 shrink-0" />;
       case 'link':
@@ -66,7 +69,7 @@ export const SharedLinksView: React.FC<SharedLinksViewProps> = ({
         </div>
         <h3 className="text-base font-semibold text-slate-900">No shared links created yet</h3>
         <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
-          All vault items are private by default. Open any note, document, image, or link and select <strong className="text-slate-800">Share</strong> to create a controlled, revocable link.
+          All vault items are private by default. Open any note, document, image, video, or link and select <strong className="text-slate-800">Share</strong> to create a controlled, revocable link.
         </p>
       </div>
     );

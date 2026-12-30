@@ -279,7 +279,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <span>Max {formatStorageBytes(storageUsage.maxFileSizeBytes, 0)}/file</span>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-[11px] font-mono text-slate-500 tabular-nums">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-1 text-[11px] font-mono text-slate-500 tabular-nums">
                   <div className="p-2 rounded-lg bg-white border border-slate-200">
                     <span className="block text-slate-500">Notes</span>
                     <span className="text-slate-900 font-semibold">{storageUsage.notesCount}</span>
@@ -293,6 +293,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <span className="text-slate-900 font-semibold">{storageUsage.imagesCount}</span>
                   </div>
                   <div className="p-2 rounded-lg bg-white border border-slate-200">
+                    <span className="block text-slate-500">Videos</span>
+                    <span className="text-slate-900 font-semibold">{storageUsage.videosCount}</span>
+                  </div>
+                  <div className="p-2 rounded-lg bg-white border border-slate-200 col-span-2 sm:col-span-1">
                     <span className="block text-slate-500">Links</span>
                     <span className="text-slate-900 font-semibold">{storageUsage.linksCount}</span>
                   </div>
@@ -325,7 +329,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <span>Private Locker Isolation</span>
                 </div>
                 <p className="text-slate-600 text-[11px]">
-                  Every note, link, document, and image is strictly isolated to your authenticated account. Other users cannot view, search, or modify items inside your locker.
+                  Every note, link, document, image, and video is strictly isolated to your authenticated account. Other users cannot view, search, or modify items inside your locker.
                 </p>
               </div>
 

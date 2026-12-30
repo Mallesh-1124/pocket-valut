@@ -135,6 +135,7 @@ export function detectCategory(mimeType?: string, fileName?: string): ItemCatego
   const f = (fileName || '').toLowerCase();
 
   if (m.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(f)) return 'image';
+  if (m.startsWith('video/') || /\.(mp4|webm|mov|m4v|avi|mkv|ogv|3gp|wmv)$/i.test(f)) return 'video';
   return 'document';
 }
 
@@ -782,7 +783,7 @@ export const vaultService = {
           id: share.itemId,
           ownerUid: share.ownerUid,
           type: 'file',
-          category: 'document',
+          category: share.itemSnapshot.category || 'document',
           title: share.itemSnapshot.title || 'File',
           blobId: share.itemSnapshot.blobId,
           storageBackend: 'firestore',

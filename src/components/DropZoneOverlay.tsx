@@ -2,10 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { UploadCloud } from 'lucide-react';
 
 interface DropZoneOverlayProps {
-  onFileDrop: (file: File) => void;
+  onFilesDrop: (files: File[]) => void;
 }
 
-export const DropZoneOverlay: React.FC<DropZoneOverlayProps> = ({ onFileDrop }) => {
+export const DropZoneOverlay: React.FC<DropZoneOverlayProps> = ({ onFilesDrop }) => {
   const [isDraggingOver, setIsDraggingOver] = useState(false);
 
   useEffect(() => {
@@ -37,8 +37,7 @@ export const DropZoneOverlay: React.FC<DropZoneOverlayProps> = ({ onFileDrop }) 
       setIsDraggingOver(false);
 
       if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
-        const file = e.dataTransfer.files[0];
-        onFileDrop(file);
+        onFilesDrop(Array.from(e.dataTransfer.files));
       }
     };
 
@@ -53,7 +52,7 @@ export const DropZoneOverlay: React.FC<DropZoneOverlayProps> = ({ onFileDrop }) 
       window.removeEventListener('dragover', handleDragOver);
       window.removeEventListener('drop', handleDrop);
     };
-  }, [onFileDrop]);
+  }, [onFilesDrop]);
 
   if (!isDraggingOver) return null;
 
@@ -63,9 +62,9 @@ export const DropZoneOverlay: React.FC<DropZoneOverlayProps> = ({ onFileDrop }) 
         <div className="w-20 h-20 mx-auto rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-400">
           <UploadCloud className="w-10 h-10 animate-bounce" />
         </div>
-        <h2 className="text-2xl font-bold text-white tracking-tight">Drop File to Lock in PocketVault</h2>
+        <h2 className="text-2xl font-bold text-white tracking-tight">Drop Files to Lock in PocketVault</h2>
         <p className="text-sm text-slate-300">
-          Drop any document, image, or text file up to 25 MB (counts toward account storage)
+          Drop one or multiple documents, images, videos, or text files (up to 25 MB/file)
         </p>
       </div>
     </div>
